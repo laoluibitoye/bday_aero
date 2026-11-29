@@ -7,8 +7,10 @@
  *
  * Pop-up rules (set in the AeroPaywall console → Newsletters → Signup pop-up):
  * on/off, audience, triggers (Nth article this visit, scroll %, delay, exit intent; whichever
- * comes first), dismiss cool-down, page types, excluded paths, devices. Readers who subscribe
- * never see it again in this browser. It never opens over another dialog, and by default not while
+ * comes first), dismiss cool-down, page types, excluded paths, devices, and how many newsletters
+ * it lists (popup.maxLists, the ones ticked "Show in the pop-up", in the console's order; a link
+ * goes to the newsletter page for the rest). Subscriber-only newsletters are left out unless the
+ * reader has an active subscription. Readers who subscribe never see it again in this browser. It never opens over another dialog, and by default not while
  * an AeroPaywall register/subscribe prompt is on the page (console: "Also show it on articles where
  * the reader is being asked to register or subscribe").
  */
@@ -74,23 +76,25 @@ async function maybePopup() {
 	if (store.dismissedAt && Date.now() - store.dismissedAt < cooldown) return;
 
 	const auth = readAuth();
-	let lists = config.lists;
+	let lists = config.lists.filter((l) => !l.subscribersOnly);
 	let reader = null;
 	if (auth) {
 		if (!rules.audience.payingSubscribers && auth.claims.subscriptionStatus === 'active') return;
 		reader = await getReader(ctx, auth);
 		if (!reader || !reader.available) return;
-		const missing = reader.lists.filter((l) => !l.subscribed);
-		if (missing.length === 0) {
+		if (reader.lists.every((l) => l.subscribed)) {
 			writeStore({ subscribed: true });
 			return;
 		}
-		const getsSome = missing.length < reader.lists.length;
+		const getsSome = reader.lists.some((l) => l.subscribed);
 		if (getsSome ? !rules.audience.signedInWithSomeNewsletters : !rules.audience.signedInWithoutNewsletters) return;
-		lists = missing;
+		// What they don't get yet and can sign up for (subscriber-only needs an active subscription).
+		lists = reader.lists.filter((l) => !l.subscribed && (!l.subscribersOnly || reader.hasSubscriberAccess));
 	} else if (!rules.audience.anonymous) {
 		return;
 	}
+	// The console picks which newsletters go in the pop-up (an older API sends no flag: all of them) and how many.
+	lists = lists.filter((l) => l.showInPopup !== false).slice(0, rules.maxLists || 6);
 	if (lists.length === 0) return;
 
 	armTriggers(rules.trigger, () => openWhenFree({ config, lists, reader, auth }));

@@ -56,7 +56,14 @@ function addStyles() {
 .bd-nl-fine a{color:inherit;text-decoration:underline}
 .bd-nl-done{padding:8px 0 4px;text-align:center}
 .bd-nl-done__icon{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;margin-bottom:10px;border-radius:50%;background:#ecfdf3;color:#166534;font-size:24px}
+.bd-nlp__more{display:block;margin:12px 0 0;font-size:.88rem;font-weight:700;text-align:center;color:${ACCENT};text-decoration:none}
+.bd-nlp__more:hover{text-decoration:underline}
+.bd-nl-badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-family:system-ui,sans-serif;font-size:.68rem;font-weight:700;letter-spacing:0;text-transform:none;vertical-align:2px}
 .bday-newsletter-opt-in__card{cursor:pointer}
+.bday-newsletter-opt-in__card.is-locked{cursor:default;background:#fafafa}
+.bday-newsletter-opt-in__card.is-locked .bday-newsletter-opt-in__checkbox{opacity:.45}
+.bd-nl-lock{display:block;margin-top:8px;font-size:.85rem;line-height:1.45;color:#555}
+.bd-nl-lock a{font-weight:700;color:${ACCENT}}
 .bday-newsletter-opt-in__card:has(input:focus-visible){outline:2px solid ${ACCENT};outline-offset:2px}
 .bday-newsletter-opt-in__cadence{display:block;margin:-4px 0 8px;font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#777}
 .bd-nl-status{max-width:640px;margin:0 auto 20px;padding:10px 14px;border-radius:10px;font-size:.88rem;line-height:1.5;text-align:center;background:#fffbeb;border:1px solid #fde68a;color:#92400e}
@@ -317,6 +324,9 @@ export function openPopup(ctx, { config, lists, reader, auth }) {
 		el('h2', { class: 'bd-nlp__title', id: titleId, text: copy.title }),
 		copy.description ? el('p', { class: 'bd-nlp__desc', text: copy.description }) : null,
 		form,
+		// The pop-up lists only a few (console: popup.maxLists); the newsletter page has them all.
+		// Following it counts as a dismissal, so the pop-up doesn't follow them there and back.
+		ctx.newsletterPageUrl ? el('a', { class: 'bd-nlp__more', href: ctx.newsletterPageUrl, text: 'See all newsletters →', onclick: () => writeStore({ dismissedAt: Date.now() }) }) : null,
 		finePrint(ctx, auth),
 	);
 	const overlay = el('div', { class: 'bd-nlp', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-bd-nl-popup': true }, card);
@@ -411,16 +421,19 @@ export async function mountInline(host, ctx, config) {
 	// A signed-in reader whose subscriptions can't be read gets the anonymous form rather than a broken one.
 	const signedIn = auth && reader && reader.available ? auth : null;
 	const subscribedIds = new Set(signedIn ? reader.lists.filter((l) => l.subscribed).map((l) => l.id) : []);
+	// Subscriber-only newsletters need an active BusinessDay subscription (the service enforces it too).
+	const hasAccess = Boolean(signedIn && reader.hasSubscriberAccess);
 
-	if (kind === 'page') return renderPage(host, ctx, config, signedIn, reader, subscribedIds);
+	if (kind === 'page') return renderPage(host, ctx, config, signedIn, reader, subscribedIds, hasAccess);
 
 	// What this reader already gets: their account's subscriptions, or this browser's own signups.
 	const has = signedIn ? subscribedIds : rememberedLists();
+	const canJoin = (list) => !list.subscribersOnly || hasAccess;
 	if (kind === 'inline') {
 		// The end-of-article form: the first newsletter assigned to this article's tags/categories
-		// (most specific first) that's on offer and that the reader doesn't already get.
+		// (most specific first) that's on offer, that the reader can join and doesn't already get.
 		const candidates = readCandidates(host);
-		const pick = candidates.map((c) => ({ c, list: config.lists.find((l) => l.id === c.id) })).find(({ c, list }) => list && !has.has(c.id));
+		const pick = candidates.map((c) => ({ c, list: config.lists.find((l) => l.id === c.id) })).find(({ c, list }) => list && canJoin(list) && !has.has(c.id));
 		if (!pick) {
 			host.remove(); // nothing to offer here: not on offer, or they already get it
 			return;
@@ -431,7 +444,7 @@ export async function mountInline(host, ctx, config) {
 	let lists = config.lists;
 	const only = (host.getAttribute('data-lists') || '').split(',').map(Number).filter(Boolean);
 	if (only.length) lists = lists.filter((l) => only.includes(l.id));
-	lists = lists.filter((l) => !has.has(l.id));
+	lists = lists.filter((l) => canJoin(l) && !has.has(l.id));
 	if (!lists.length) {
 		host.remove();
 		return;
@@ -499,7 +512,16 @@ function renderCompact(host, ctx, { kind, lists, term, auth, reader }) {
 	});
 }
 
-function renderPage(host, ctx, config, auth, reader, subscribedIds) {
+/** Why a subscriber-only card can't be ticked, with the way to fix it. */
+function lockNote(ctx, auth) {
+	const note = el('span', { class: 'bd-nl-lock' }, 'For BusinessDay subscribers. ');
+	if (ctx.subscribeUrl) note.append(el('a', { href: ctx.subscribeUrl, text: 'Subscribe to get it' }));
+	if (!auth && ctx.loginUrl) note.append(ctx.subscribeUrl ? ' or ' : '', el('a', { href: ctx.loginUrl, text: ctx.subscribeUrl ? 'sign in' : 'Sign in' }), '.');
+	else if (ctx.subscribeUrl) note.append('.');
+	return note;
+}
+
+function renderPage(host, ctx, config, auth, reader, subscribedIds, hasAccess) {
 	const status = reader && auth ? reader.status : 'none';
 	const notes = {
 		pending: 'Your subscription is waiting for confirmation. Check your inbox for the email from us and click the link in it.',
@@ -514,20 +536,26 @@ function renderPage(host, ctx, config, auth, reader, subscribedIds) {
 
 	const cards = config.lists.map((list) => {
 		const checked = auth ? subscribedIds.has(list.id) : false;
+		// Subscriber-only and the reader has no active subscription: shown, but can't be ticked. One
+		// they already get stays tickable, so they can still leave it.
+		const locked = Boolean(list.subscribersOnly) && !hasAccess && !checked;
+		const title = el('h3', { text: list.title });
+		if (list.subscribersOnly) title.append(el('span', { class: 'bd-nl-badge', text: 'Subscribers only' }));
 		return el(
 			'label',
-			{ class: 'bday-newsletter-opt-in__card' },
+			{ class: 'bday-newsletter-opt-in__card' + (locked ? ' is-locked' : '') },
 			el(
 				'div',
 				{ class: 'bday-newsletter-opt-in__card-body' },
-				el('h3', { text: list.title }),
+				title,
 				list.cadence ? el('span', { class: 'bday-newsletter-opt-in__cadence', text: list.cadence }) : null,
 				el('p', { class: list.description ? null : 'bday-newsletter-opt-in__no-desc', text: list.description || 'Curated updates from this beat, sent straight to your inbox.' }),
+				locked ? lockNote(ctx, auth) : null,
 			),
 			el(
 				'span',
 				{ class: 'bday-newsletter-opt-in__card-action bday-newsletter-opt-in__checkbox' },
-				el('input', { type: 'checkbox', name: 'listIds', value: list.id, checked, 'aria-label': list.title }),
+				el('input', { type: 'checkbox', name: 'listIds', value: list.id, checked, disabled: locked, 'aria-label': list.title + (locked ? ' (subscribers only)' : '') }),
 				el('span', { 'aria-hidden': 'true' }),
 			),
 		);
