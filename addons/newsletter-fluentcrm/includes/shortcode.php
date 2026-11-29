@@ -52,7 +52,12 @@ function bday_newsletter_handle_options(): void {
 	$all_lists    = bday_newsletter_get_lists();
 	$visible_ids  = array_map( 'intval', (array) bday_newsletter_setting( 'visible_lists', array() ) );
 	$descriptions = (array) bday_newsletter_setting( 'list_descriptions', array() );
-	$mappings     = (array) bday_newsletter_setting( 'category_mappings', array() );
+	// Category Alerts (paused) only ever applied to categories; tags share the same mapping store.
+	$mappings     = array_filter(
+		bday_newsletter_term_mappings(),
+		static fn( $list_id, $term_id ) => term_exists( (int) $term_id, 'category' ),
+		ARRAY_FILTER_USE_BOTH
+	);
 
 	$lists = array_values(
 		array_map(
@@ -169,8 +174,8 @@ function bday_newsletter_handle_subscribe(): void {
 }
 
 /**
- * Contextual "subscribe to this column's newsletter" box appended to single
- * posts that are in a mapped category.
+ * End-of-article signup box for the newsletter assigned to the post's tags or
+ * categories (see includes/term-newsletters.php).
  *
  * It is skipped in these cases:
  * - AMP pages: they can't run the newsletter script.
@@ -195,26 +200,20 @@ add_filter(
 			return $content;
 		}
 
-		$mappings = (array) bday_newsletter_setting( 'category_mappings', array() );
-		$list_id  = 0;
-		$category = null;
-		foreach ( get_the_category() as $cat ) {
-			if ( ! empty( $mappings[ $cat->term_id ] ) ) {
-				$list_id  = (int) $mappings[ $cat->term_id ];
-				$category = $cat;
-				break;
-			}
-		}
-		if ( ! $list_id ) {
+		// The newsletters assigned to this article's tags and categories, most specific first
+		// (includes/term-newsletters.php). The browser shows the first one the console offers and the
+		// reader doesn't already get (includes/service.php → newsletter/ui.js).
+		$candidates = bday_newsletter_candidates_for_post( (int) get_the_ID() );
+		if ( empty( $candidates ) ) {
 			return $content;
 		}
-
-		// Drawn in the browser, and only if the console offers this list (includes/service.php).
 		return $content . bday_newsletter_placeholder(
 			'inline',
 			array(
-				'list-id' => (string) $list_id,
-				'label'   => $category->name,
+				'candidates' => (string) wp_json_encode( $candidates ),
+				// Read by the previous script version, which a cached page may still load for a while.
+				'list-id'    => (string) $candidates[0]['id'],
+				'label'      => $candidates[0]['label'],
 			)
 		);
 	}

@@ -11,7 +11,7 @@
  * needs the captcha when one is configured, and answers the same way for known and unknown
  * addresses. Signed-in readers go through their own subscriptions (PUT /me/newsletters).
  */
-import { getReader, readAuth, saveReader, subscribe, writeStore } from './api.js';
+import { getReader, readAuth, rememberLists, rememberedLists, saveReader, subscribe, writeStore } from './api.js';
 
 const ACCENT = '#E30613';
 let stylesAdded = false;
@@ -239,6 +239,7 @@ function wireForm({ form, ctx, auth, reader, source, mode, captchaBox, message, 
 					return;
 				}
 				writeStore({ subscribed: true });
+				rememberLists(ids);
 				onDone(r.doubleOptIn ? CONFIRM_TEXT : 'Thanks! You’re subscribed.', null, r.doubleOptIn);
 				return;
 			}
@@ -251,6 +252,8 @@ function wireForm({ form, ctx, auth, reader, source, mode, captchaBox, message, 
 			}
 			writeStore({ subscribed: true });
 			const state = r.state;
+			// The account is the truth here: remember exactly what it now gets (a list just turned off is forgotten).
+			writeStore({ lists: state.lists.filter((l) => l.subscribed).map((l) => l.id) });
 			if (state.confirmationSent || state.status === 'pending') {
 				onDone('Check your inbox: we’ve sent a link to ' + state.email + ' to confirm your subscription.', state, true);
 			} else {
@@ -411,31 +414,56 @@ export async function mountInline(host, ctx, config) {
 
 	if (kind === 'page') return renderPage(host, ctx, config, signedIn, reader, subscribedIds);
 
+	// What this reader already gets: their account's subscriptions, or this browser's own signups.
+	const has = signedIn ? subscribedIds : rememberedLists();
+	if (kind === 'inline') {
+		// The end-of-article form: the first newsletter assigned to this article's tags/categories
+		// (most specific first) that's on offer and that the reader doesn't already get.
+		const candidates = readCandidates(host);
+		const pick = candidates.map((c) => ({ c, list: config.lists.find((l) => l.id === c.id) })).find(({ c, list }) => list && !has.has(c.id));
+		if (!pick) {
+			host.remove(); // nothing to offer here: not on offer, or they already get it
+			return;
+		}
+		renderCompact(host, ctx, { kind, lists: [pick.list], term: pick.c, auth: signedIn, reader });
+		return;
+	}
 	let lists = config.lists;
 	const only = (host.getAttribute('data-lists') || '').split(',').map(Number).filter(Boolean);
-	if (kind === 'inline') {
-		const id = Number(host.getAttribute('data-list-id'));
-		lists = lists.filter((l) => l.id === id);
-	} else if (only.length) {
-		lists = lists.filter((l) => only.includes(l.id));
-	}
-	if (signedIn) lists = lists.filter((l) => !subscribedIds.has(l.id));
+	if (only.length) lists = lists.filter((l) => only.includes(l.id));
+	lists = lists.filter((l) => !has.has(l.id));
 	if (!lists.length) {
-		host.remove(); // nothing to offer here: not on offer, or they already get it
+		host.remove();
 		return;
 	}
 	renderCompact(host, ctx, { kind, lists, auth: signedIn, reader });
 }
 
-function renderCompact(host, ctx, { kind, lists, auth, reader }) {
+/** [{ id, label, type: 'tag' | 'category' }] from the placeholder; older pages carry a single data-list-id. */
+function readCandidates(host) {
+	try {
+		const parsed = JSON.parse(host.getAttribute('data-candidates') || 'null');
+		if (Array.isArray(parsed) && parsed.length) return parsed.map((c) => ({ id: Number(c.id), label: String(c.label || ''), type: c.type === 'tag' ? 'tag' : 'category' }));
+	} catch (e) {
+		/* fall through to the single-list attributes */
+	}
+	const id = Number(host.getAttribute('data-list-id'));
+	return id ? [{ id, label: host.getAttribute('data-label') || '', type: 'category' }] : [];
+}
+
+function renderCompact(host, ctx, { kind, lists, term, auth, reader }) {
 	const single = lists.length === 1;
 	const heading =
 		kind === 'inline'
-			? 'More from our ' + (host.getAttribute('data-label') || 'newsletter') + ' column'
+			? term && term.label
+				? term.type === 'tag'
+					? 'More on ' + term.label
+					: 'More from our ' + term.label + ' column'
+				: 'Get ' + lists[0].title + ' in your inbox'
 			: host.getAttribute('data-title') || 'Subscribe to our newsletters';
 	const intro =
 		kind === 'inline'
-			? 'Get ' + lists[0].title + (lists[0].cadence ? ' (' + lists[0].cadence.toLowerCase() + ')' : '') + ' in your inbox.' + (lists[0].description ? ' ' + lists[0].description : '')
+			? 'Get ' + lists[0].title + ' in your inbox' + (lists[0].cadence ? ' (' + lists[0].cadence + ')' : '') + '.' + (lists[0].description ? ' ' + lists[0].description : '')
 			: host.getAttribute('data-description') || '';
 	const buttonText = host.getAttribute('data-button') || (auth && single ? 'Add ' + lists[0].title : 'Subscribe');
 	const message = el('p', { class: 'bd-nl-msg', role: 'status', 'aria-live': 'polite' });

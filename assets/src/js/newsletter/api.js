@@ -138,6 +138,21 @@ export function writeStore(patch) {
 	}
 }
 
+/**
+ * Lists this browser has signed up for. Anonymous readers have no account to look up, so this is
+ * how an end-of-article form for a newsletter they already joined stays hidden.
+ */
+export function rememberedLists() {
+	const ids = readStore().lists;
+	return new Set(Array.isArray(ids) ? ids.map(Number) : []);
+}
+
+export function rememberLists(ids) {
+	const all = rememberedLists();
+	ids.forEach((id) => all.add(Number(id)));
+	writeStore({ lists: Array.from(all) });
+}
+
 /** Articles opened in this visit (this tab session), counting the current one. */
 export function articleCount(bump) {
 	try {
