@@ -11,9 +11,9 @@
  *  - Newsletters: addons/newsletter-fluentcrm/'s existing, already-working
  *    list-subscribe mechanism (bday_newsletter_get_lists() + the
  *    `bday_newsletter_subscribe` AJAX action wired up by
- *    includes/shortcode.php, which auto-attaches to ANY
- *    `.bday-newsletter-form__form` on a singular page — this template IS
- *    singular, so that existing handler works here with zero new PHP).
+ *    includes/shortcode.php, whose delegated listener handles ANY
+ *    `.bday-newsletter-form__form` on a page that called
+ *    bday_newsletter_enqueue_form_script(), as this template does below).
  *    Per-list descriptions are a new small addition (list_descriptions
  *    setting, includes/settings.php) since FluentCRM's own bridge API
  *    never exposed one.
@@ -52,10 +52,15 @@ $bday_lists     = array_values( array_filter( $bday_all_lists, static fn( $l ) =
 		<header class="bday-newsletter-opt-in__header">
 			<span class="bday-eyebrow">Newsletters &amp; Email Briefs</span>
 			<h1>Get BusinessDay in your inbox</h1>
-			<p class="bday-newsletter-opt-in__subhead">Pick as many as you like — each one covers a different beat, at its own pace. You can change your selections any time.</p>
+			<p class="bday-newsletter-opt-in__subhead">Pick as many as you like — each one covers a different beat, at its own pace. Every email has a one-click unsubscribe link.</p>
 		</header>
 
-		<form id="bday-newsletter-opt-in-form" class="bday-newsletter-opt-in__form bday-newsletter-form__form">
+		<?php
+		if ( function_exists( 'bday_newsletter_enqueue_form_script' ) ) {
+			bday_newsletter_enqueue_form_script();
+		}
+		?>
+		<form id="bday-newsletter-opt-in-form" class="bday-newsletter-opt-in__form bday-newsletter-form__form" method="post">
 			<?php wp_nonce_field( 'bday_newsletter_subscribe', 'bday_newsletter_nonce' ); ?>
 
 			<div class="bday-newsletter-opt-in__grid">
