@@ -8,11 +8,11 @@ add_filter(
 	static function ( array $schema ): array {
 		$schema['newsletter'] = array(
 			'tab_label' => 'Newsletter',
-				'group'     => 'editorial', // category-to-list mapping is the day-to-day interaction; the one-time remote credential setup is the exception, not the common case
+			'group'     => 'editorial', // the category mapping is the day-to-day setting here
 			'option'    => 'bday_addon_newsletter',
 			'render'    => 'bday_newsletter_settings_tab',
-			'intro'     => 'Connects the site\'s newsletter signup forms to a remote FluentCRM install — a separate WordPress site running the FluentCRM plugin, not something hosted here. Once connected, readers who sign up for a specific category\'s updates are subscribed to that category\'s mapped list automatically.',
-			'about'     => '<p>The connection uses a WordPress application password (Users → Profile → Application Passwords on the <em>remote</em> CRM site, not this one) rather than the CRM admin\'s real login password. "Sync lists" pulls the current list names from FluentCRM so they can be mapped to categories below.</p>',
+			'intro'     => 'Which newsletters readers can sign up for, their names and descriptions, and the signup pop-up are managed in the AeroPaywall console under Newsletters. This tab maps categories to a newsletter for the "More from our … column" box at the end of articles.',
+			'about'     => '<p>The signup forms on this site (the pop-up, the newsletter page, the in-article box) are drawn in the reader\'s browser from the newsletters offered in the console, and sign readers up through the AeroPaywall service, which talks to FluentCRM.</p>',
 		);
 		return $schema;
 	}
@@ -20,7 +20,54 @@ add_filter(
 
 function bday_newsletter_settings_tab(): void {
 	$settings = get_option( 'bday_addon_newsletter', array() );
-	$refresh  = isset( $_GET['bday_refresh_lists'], $_GET['_wpnonce'] ) && current_user_can( 'manage_options' )
+	$offered  = function_exists( 'bday_newsletter_service_lists' ) ? bday_newsletter_service_lists() : null;
+	$mappings = (array) ( $settings['category_mappings'] ?? array() );
+	$titles   = array();
+	foreach ( (array) $offered as $list ) {
+		$titles[ (int) $list['id'] ] = $list['title'];
+	}
+	?>
+	<div class="notice notice-info inline"><p>
+		<strong>Newsletters are managed in the AeroPaywall console → Newsletters</strong>: which ones readers can pick, how they're described, the confirmation email and the signup pop-up.
+	</p></div>
+
+	<h3>In-article box: category → newsletter</h3>
+	<p class="description">Articles in a mapped category end with a "More from our <em>category</em> column" box offering that newsletter. Only newsletters offered in the console can be shown; a mapping to one that isn't offered shows nothing.</p>
+	<?php if ( null === $offered ) : ?>
+		<div class="notice notice-warning inline"><p>The newsletters offered in the console couldn't be read right now (is AeroPaywall's API address set?). Existing mappings are kept; reload to try again.</p></div>
+	<?php elseif ( empty( $offered ) ) : ?>
+		<div class="notice notice-warning inline"><p>No newsletters are offered in the console yet, so the in-article box doesn't show anywhere.</p></div>
+	<?php endif; ?>
+	<table class="widefat striped" style="max-width:650px;"><thead><tr><th>Category</th><th>Newsletter</th></tr></thead><tbody>
+		<?php foreach ( get_categories( array( 'hide_empty' => false ) ) as $cat ) : ?>
+			<?php $current = (int) ( $mappings[ $cat->term_id ] ?? 0 ); ?>
+			<tr>
+				<td><?php echo esc_html( $cat->name ); ?></td>
+				<td>
+					<select name="bday_addon_newsletter[category_mappings][<?php echo esc_attr( $cat->term_id ); ?>]">
+						<option value="0">— None —</option>
+						<?php foreach ( $titles as $id => $title ) : ?>
+							<option value="<?php echo esc_attr( $id ); ?>" <?php selected( $current, $id ); ?>><?php echo esc_html( $title ); ?></option>
+						<?php endforeach; ?>
+						<?php if ( $current && ! isset( $titles[ $current ] ) ) : // keep a mapping the console doesn't offer (yet), rather than silently dropping it on save ?>
+							<option value="<?php echo esc_attr( $current ); ?>" selected>FluentCRM list <?php echo esc_html( (string) $current ); ?> (not offered in the console)</option>
+						<?php endif; ?>
+					</select>
+				</td>
+			</tr>
+		<?php endforeach; ?>
+	</tbody></table>
+
+	<details style="margin-top:28px;max-width:900px;">
+		<summary style="cursor:pointer;font-weight:600;">Legacy FluentCRM connection (still used by the mobile app and the My Account newsletter picker)</summary>
+		<?php bday_newsletter_legacy_settings( $settings ); ?>
+	</details>
+	<?php
+}
+
+/** The older fc-bridge connection, kept until the mobile app connector and the SDK's My Account picker move to the service. */
+function bday_newsletter_legacy_settings( array $settings ): void {
+	$refresh = isset( $_GET['bday_refresh_lists'], $_GET['_wpnonce'] ) && current_user_can( 'manage_options' )
 		&& wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'bday_newsletter_refresh_lists' );
 	if ( $refresh ) {
 		bday_newsletter_refresh_lists();
@@ -30,58 +77,41 @@ function bday_newsletter_settings_tab(): void {
 	$last_error   = get_option( BDAY_NEWSLETTER_LISTS_ERROR_OPTION );
 	$refresh_url  = wp_nonce_url( add_query_arg( 'bday_refresh_lists', '1' ), 'bday_newsletter_refresh_lists' );
 	$has_password = '' !== (string) ( $settings['api_password'] ?? '' );
+	$descriptions = (array) ( $settings['list_descriptions'] ?? array() );
 	?>
+	<p class="description" style="margin-top:12px;">These go through the remote <code>fc-bridge</code> plugin on the CRM site. The website's own signup forms no longer use them.</p>
 	<?php if ( is_array( $last_error ) && ! empty( $last_error['message'] ) ) : ?>
 		<div class="notice notice-error inline"><p>
-			<strong>The CRM didn't return its newsletter lists</strong> (<?php echo esc_html( human_time_diff( (int) $last_error['time'] ) ); ?> ago): <?php echo esc_html( $last_error['message'] ); ?>
-			<?php echo empty( $lists ) ? 'Signup forms stay hidden until this works.' : 'Readers still see the last lists that loaded successfully.'; ?>
+			<strong>The CRM didn't return its lists</strong> (<?php echo esc_html( human_time_diff( (int) $last_error['time'] ) ); ?> ago): <?php echo esc_html( $last_error['message'] ); ?>
 			<a href="<?php echo esc_url( $refresh_url ); ?>">Try again</a>
 		</p></div>
-	<?php elseif ( ! empty( $lists ) && empty( array_intersect( $visible, array_map( static fn( $l ) => (int) $l['id'], $lists ) ) ) ) : ?>
-		<div class="notice notice-warning inline"><p><strong>No lists are ticked under "Visible lists"</strong>, so readers can't see any newsletters on the opt-in page, in My Account, or in the app.</p></div>
 	<?php endif; ?>
 	<table class="form-table" role="presentation"><tbody>
-		<tr><th scope="row">Remote server URL</th><td><input type="text" name="bday_addon_newsletter[remote_url]" value="<?php echo esc_attr( $settings['remote_url'] ?? '' ); ?>" class="regular-text" placeholder="https://crm.example.com" /><p class="description">The base URL of the WordPress site running FluentCRM — not this site.</p></td></tr>
-		<tr><th scope="row">Admin email</th><td><input type="email" name="bday_addon_newsletter[api_username]" value="<?php echo esc_attr( $settings['api_username'] ?? '' ); ?>" class="regular-text" /><p class="description">The username (usually an email) of a user on the remote CRM site who has an application password issued.</p></td></tr>
-		<tr><th scope="row">Application password</th><td><input type="password" name="bday_addon_newsletter[api_password]" value="" autocomplete="new-password" class="regular-text" placeholder="<?php echo $has_password ? esc_attr( 'Saved. Leave blank to keep it.' ) : ''; ?>" /><p class="description">Generated on the remote CRM site under Users → Profile → Application Passwords — not that user's real login password.<?php echo $has_password ? ' The saved password is never shown here; type a new one only to replace it.' : ''; ?></p></td></tr>
+		<tr><th scope="row">Remote server URL</th><td><input type="text" name="bday_addon_newsletter[remote_url]" value="<?php echo esc_attr( $settings['remote_url'] ?? '' ); ?>" class="regular-text" placeholder="https://crm.example.com" /></td></tr>
+		<tr><th scope="row">Admin email</th><td><input type="email" name="bday_addon_newsletter[api_username]" value="<?php echo esc_attr( $settings['api_username'] ?? '' ); ?>" class="regular-text" /></td></tr>
+		<tr><th scope="row">Application password</th><td><input type="password" name="bday_addon_newsletter[api_password]" value="" autocomplete="new-password" class="regular-text" placeholder="<?php echo $has_password ? esc_attr( 'Saved. Leave blank to keep it.' ) : ''; ?>" /></td></tr>
 	</tbody></table>
-
 	<?php if ( ! empty( $lists ) ) : ?>
-		<h3>Visible lists</h3>
-		<p class="description">Which FluentCRM lists readers are allowed to see/choose when signing up on this site. The description below each is what readers see on the <code>/newsletter-opt-in/</code> page (Section 6.5) — FluentCRM doesn't expose its own list descriptions over this bridge, so it's entered here instead.</p>
-		<?php $descriptions = (array) ( $settings['list_descriptions'] ?? array() ); ?>
+		<h4>Lists the app and My Account picker may offer</h4>
 		<?php foreach ( $lists as $list ) : ?>
-			<div style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid #e5e7eb;">
-				<label style="display:block;margin-bottom:6px;font-weight:600;">
-					<input type="checkbox" name="bday_addon_newsletter[visible_lists][]" value="<?php echo esc_attr( $list['id'] ); ?>" <?php checked( in_array( (int) $list['id'], array_map( 'intval', $visible ), true ) ); ?> />
+			<div style="margin-bottom:10px;">
+				<label style="display:block;margin-bottom:4px;font-weight:600;">
+					<input type="checkbox" name="bday_addon_newsletter[visible_lists][]" value="<?php echo esc_attr( $list['id'] ); ?>" <?php checked( in_array( (int) $list['id'], $visible, true ) ); ?> />
 					<?php echo esc_html( $list['title'] ); ?>
 				</label>
-				<input type="text" name="bday_addon_newsletter[list_descriptions][<?php echo esc_attr( $list['id'] ); ?>]" value="<?php echo esc_attr( $descriptions[ $list['id'] ] ?? '' ); ?>" class="regular-text" placeholder="One line describing what this newsletter covers and how often it sends" />
+				<input type="text" name="bday_addon_newsletter[list_descriptions][<?php echo esc_attr( $list['id'] ); ?>]" value="<?php echo esc_attr( $descriptions[ $list['id'] ] ?? '' ); ?>" class="regular-text" placeholder="One-line description" />
 			</div>
 		<?php endforeach; ?>
-		<p><a href="<?php echo esc_url( $refresh_url ); ?>" class="button button-secondary">Sync lists from remote CRM</a></p>
-
-		<h3>Category → list mapping</h3>
-		<p class="description">When a reader opts into updates from a specific category (e.g. an in-article "Follow Economy" prompt), they're subscribed to whichever list is mapped to that category here.</p>
-		<?php $mappings = (array) ( $settings['category_mappings'] ?? array() ); ?>
-		<table class="widefat striped" style="max-width:650px;"><thead><tr><th>Category</th><th>Newsletter list</th></tr></thead><tbody>
-			<?php foreach ( get_categories( array( 'hide_empty' => false ) ) as $cat ) : ?>
-				<tr>
-					<td><?php echo esc_html( $cat->name ); ?></td>
-					<td>
-						<select name="bday_addon_newsletter[category_mappings][<?php echo esc_attr( $cat->term_id ); ?>]">
-							<option value="0">— Do not map —</option>
-							<?php foreach ( $lists as $list ) : ?>
-								<option value="<?php echo esc_attr( $list['id'] ); ?>" <?php selected( (int) ( $mappings[ $cat->term_id ] ?? 0 ), (int) $list['id'] ); ?>><?php echo esc_html( $list['title'] ); ?></option>
-							<?php endforeach; ?>
-						</select>
-					</td>
-				</tr>
-			<?php endforeach; ?>
-		</tbody></table>
 	<?php else : ?>
-		<p class="description">Save valid remote credentials, then <a href="<?php echo esc_url( $refresh_url ); ?>">sync lists</a>.</p>
+		<?php // Keep saved values through a save even when the CRM can't be read right now. ?>
+		<?php foreach ( $visible as $id ) : ?>
+			<input type="hidden" name="bday_addon_newsletter[visible_lists][]" value="<?php echo esc_attr( $id ); ?>" />
+		<?php endforeach; ?>
+		<?php foreach ( $descriptions as $id => $desc ) : ?>
+			<input type="hidden" name="bday_addon_newsletter[list_descriptions][<?php echo esc_attr( $id ); ?>]" value="<?php echo esc_attr( $desc ); ?>" />
+		<?php endforeach; ?>
 	<?php endif; ?>
+	<p><a href="<?php echo esc_url( $refresh_url ); ?>" class="button button-secondary">Sync lists from remote CRM</a></p>
 	<?php
 }
 

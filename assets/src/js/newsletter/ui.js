@@ -1,0 +1,556 @@
+/**
+ * Newsletter forms and the signup pop-up. Loaded on demand by index.js.
+ *
+ * Three ways in:
+ * - openPopup(): the signup modal (console → Newsletters → Signup pop-up).
+ * - mountInline() on [data-bday-newsletters="page"]: the /newsletter-opt-in/ page.
+ * - mountInline() on [data-bday-newsletters="inline"]: the in-article "More from our … column"
+ *   box, and [data-bday-newsletters="shortcode"] for [fluentcrm_remote_form].
+ *
+ * Anonymous readers sign up through POST /public/newsletters/subscribe. It only ever adds lists,
+ * needs the captcha when one is configured, and answers the same way for known and unknown
+ * addresses. Signed-in readers go through their own subscriptions (PUT /me/newsletters).
+ */
+import { getReader, readAuth, saveReader, subscribe, writeStore } from './api.js';
+
+const ACCENT = '#E30613';
+let stylesAdded = false;
+
+function addStyles() {
+	if (stylesAdded) return;
+	stylesAdded = true;
+	const css = `
+.bd-nlp{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,15,15,.55);opacity:0;transition:opacity .2s ease}
+.bd-nlp.is-open{opacity:1}
+.bd-nlp__card{position:relative;width:100%;max-width:440px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#1a1a1a;border-radius:14px;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,.25);transform:translateY(10px);transition:transform .2s ease;text-align:left}
+.bd-nlp.is-open .bd-nlp__card{transform:none}
+@media (max-width:600px){.bd-nlp{align-items:flex-end;padding:0}.bd-nlp__card{max-width:none;max-height:88vh;border-radius:16px 16px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))}}
+@media (prefers-reduced-motion:reduce){.bd-nlp,.bd-nlp__card{transition:none}}
+.bd-nlp__close{position:absolute;top:8px;right:8px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#555;font-size:26px;line-height:1;cursor:pointer}
+.bd-nlp__close:hover{background:#f3f3f3}
+.bd-nlp__title{margin:0 36px 6px 0;font-family:var(--font-headline,Georgia,serif);font-size:1.4rem;line-height:1.25;font-weight:800;color:#1a1a1a}
+.bd-nlp__desc{margin:0 0 14px;font-size:.92rem;line-height:1.5;color:#555}
+.bd-nl-sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.bd-nl-lists{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:0;border:0;min-width:0}
+.bd-nl-item{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid #e3e3e3;border-radius:10px;cursor:pointer;background:#fff}
+.bd-nl-item:has(input:checked){border-color:${ACCENT};box-shadow:0 0 0 1px ${ACCENT}}
+.bd-nl-item:has(input:focus-visible){outline:2px solid ${ACCENT};outline-offset:2px}
+.bd-nl-item input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:${ACCENT}}
+.bd-nl-item__name{display:block;font-weight:700;font-size:.95rem;color:#1a1a1a}
+.bd-nl-item__meta{display:block;margin-top:1px;font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#777}
+.bd-nl-item__about{display:block;margin-top:2px;font-size:.85rem;line-height:1.4;color:#555}
+.bd-nl-email{display:block;width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid #cbd5e1;border-radius:10px;background:#fff;color:#1a1a1a;font-size:16px}
+.bd-nl-email:focus{border-color:${ACCENT};outline:none}
+.bd-nl-btn{display:block;width:100%;margin-top:10px;padding:13px 16px;border:0;border-radius:10px;background:${ACCENT};color:#fff;font-size:1rem;font-weight:700;cursor:pointer}
+.bd-nl-btn:hover{filter:brightness(.92)}
+.bd-nl-btn[disabled]{opacity:.6;cursor:default;filter:none}
+.bd-nl-signedin{margin:0 0 4px;font-size:.88rem;color:#555}
+.bd-nl-signedin strong{color:#1a1a1a}
+.bd-nl-captcha{margin-top:10px}
+.bd-nl-captcha:empty{display:none}
+.bd-nl-msg{margin:10px 0 0;font-size:.85rem;line-height:1.45}
+.bd-nl-msg:empty{display:none}
+.bd-nl-msg.is-error{color:#b91c1c}
+.bd-nl-msg.is-success{color:#166534}
+.bd-nl-fine{margin:12px 0 0;font-size:.75rem;line-height:1.45;color:#777}
+.bd-nl-fine a{color:inherit;text-decoration:underline}
+.bd-nl-done{padding:8px 0 4px;text-align:center}
+.bd-nl-done__icon{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;margin-bottom:10px;border-radius:50%;background:#ecfdf3;color:#166534;font-size:24px}
+.bday-newsletter-opt-in__card{cursor:pointer}
+.bday-newsletter-opt-in__card:has(input:focus-visible){outline:2px solid ${ACCENT};outline-offset:2px}
+.bday-newsletter-opt-in__cadence{display:block;margin:-4px 0 8px;font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#777}
+.bd-nl-status{max-width:640px;margin:0 auto 20px;padding:10px 14px;border-radius:10px;font-size:.88rem;line-height:1.5;text-align:center;background:#fffbeb;border:1px solid #fde68a;color:#92400e}
+`;
+	const style = document.createElement('style');
+	style.id = 'bd-newsletter-styles';
+	style.textContent = css;
+	document.head.appendChild(style);
+}
+
+// ------------------------------------------------------------------- small DOM helpers
+
+function el(tag, attrs, ...children) {
+	const node = document.createElement(tag);
+	for (const [key, value] of Object.entries(attrs || {})) {
+		if (value === undefined || value === null || value === false) continue;
+		if (key === 'class') node.className = value;
+		else if (key === 'text') node.textContent = value;
+		else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+		else node.setAttribute(key, value === true ? '' : String(value));
+	}
+	for (const child of children) if (child) node.append(child);
+	return node;
+}
+
+function showMessage(node, text, kind) {
+	node.textContent = text || '';
+	node.className = 'bd-nl-msg' + (kind ? ' is-' + kind : '');
+}
+
+function validEmail(value) {
+	return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/** A checkbox row for one newsletter, for the pop-up and compact forms. */
+function listItem(list, checked) {
+	return el(
+		'label',
+		{ class: 'bd-nl-item' },
+		el('input', { type: 'checkbox', name: 'listIds', value: list.id, checked: checked }),
+		el(
+			'span',
+			null,
+			el('span', { class: 'bd-nl-item__name', text: list.title }),
+			list.cadence ? el('span', { class: 'bd-nl-item__meta', text: list.cadence }) : null,
+			list.description ? el('span', { class: 'bd-nl-item__about', text: list.description }) : null,
+		),
+	);
+}
+
+function checkedIds(root) {
+	return Array.from(root.querySelectorAll('input[name="listIds"]:checked')).map((i) => Number(i.value));
+}
+
+// --------------------------------------------------------------------------- captcha
+
+const CAPTCHA_SRC = {
+	turnstile: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
+	recaptcha: 'https://www.google.com/recaptcha/api.js?render=explicit',
+};
+
+function loadScript(provider) {
+	const id = 'bd-nl-captcha-' + provider;
+	if (document.getElementById(id) || (provider === 'turnstile' ? window.turnstile : window.grecaptcha && window.grecaptcha.render)) return Promise.resolve();
+	return new Promise((resolve) => {
+		const s = el('script', { id, src: CAPTCHA_SRC[provider], async: true, defer: true });
+		s.onload = () => resolve();
+		s.onerror = () => resolve();
+		document.head.appendChild(s);
+	});
+}
+
+function waitFor(check, ms) {
+	return new Promise((resolve) => {
+		const start = Date.now();
+		(function tick() {
+			if (check()) return resolve(true);
+			if (Date.now() - start > ms) return resolve(false);
+			setTimeout(tick, 100);
+		})();
+	});
+}
+
+/**
+ * Renders the captcha into `box` and returns { token(), reset() }. Without a configured captcha
+ * token() is always '' and the service doesn't ask for one.
+ */
+async function mountCaptcha(box, captcha) {
+	const none = (enabled) => ({ token: () => '', waitForToken: () => Promise.resolve(''), reset: () => undefined, enabled });
+	if (!captcha || !captcha.siteKey) return none(false);
+	await loadScript(captcha.provider);
+	if (captcha.provider === 'turnstile') {
+		if (!(await waitFor(() => window.turnstile && window.turnstile.render, 8000))) return none(true);
+		let value = '';
+		let waiters = [];
+		const id = window.turnstile.render(box, {
+			sitekey: captcha.siteKey,
+			// Invisible unless Cloudflare wants the reader to tick a box; then it appears above the button.
+			appearance: 'interaction-only',
+			callback: (t) => {
+				value = t;
+				waiters.forEach((resolve) => resolve(t));
+				waiters = [];
+			},
+			'expired-callback': () => (value = ''),
+		});
+		return {
+			token: () => value,
+			// The background check takes a second or two; a fast reader shouldn't get an error for that.
+			waitForToken: (ms) =>
+				value
+					? Promise.resolve(value)
+					: new Promise((resolve) => {
+							waiters.push(resolve);
+							setTimeout(() => resolve(value), ms);
+						}),
+			reset: () => ((value = ''), window.turnstile.reset && window.turnstile.reset(id)),
+			enabled: true,
+		};
+	}
+	if (!(await waitFor(() => window.grecaptcha && window.grecaptcha.render, 8000))) return none(true);
+	const id = window.grecaptcha.render(box, { sitekey: captcha.siteKey });
+	const token = () => window.grecaptcha.getResponse(id) || '';
+	return { token, waitForToken: () => Promise.resolve(token()), reset: () => window.grecaptcha.reset && window.grecaptcha.reset(id), enabled: true };
+}
+
+// ------------------------------------------------------------------ shared submit logic
+
+const CONFIRM_TEXT = 'Thanks! Check your inbox. If you’re new to our newsletters, we’ve sent a link to confirm your subscription.';
+
+/**
+ * Wires a signup form: anonymous → POST subscribe (add-only); signed in → PUT the full set.
+ * `mode` 'add' keeps everything the reader already gets and adds the ticked lists; 'set' saves
+ * exactly the ticked lists (the opt-in page, where the reader sees all their newsletters).
+ */
+function wireForm({ form, ctx, auth, reader, source, mode, captchaBox, message, button, buttonText, onDone }) {
+	// Mounted straight away so the background check runs while the reader types.
+	const captchaReady = !auth && captchaBox ? mountCaptcha(captchaBox, ctx.captcha) : Promise.resolve(null);
+	let captcha = null;
+	form.addEventListener('submit', async (e) => {
+		e.preventDefault();
+		const ids = checkedIds(form);
+		if (ids.length === 0 && !(auth && mode === 'set')) {
+			showMessage(message, 'Choose at least one newsletter.', 'error');
+			return;
+		}
+		let body = null;
+		if (!auth) {
+			const email = String(form.querySelector('input[type="email"]').value || '').trim();
+			if (!validEmail(email)) {
+				showMessage(message, 'Enter a valid email address.', 'error');
+				form.querySelector('input[type="email"]').focus();
+				return;
+			}
+			body = { email, listIds: ids, source };
+		}
+		button.disabled = true;
+		button.textContent = 'Please wait…';
+		showMessage(message, '', null);
+		try {
+			if (body) {
+				captcha = await captchaReady;
+				const token = captcha ? await captcha.waitForToken(10000) : '';
+				if (captcha && captcha.enabled && !token) {
+					const visibleChallenge = captchaBox && captchaBox.querySelector('iframe') && captchaBox.getBoundingClientRect().height > 10;
+					showMessage(
+						message,
+						visibleChallenge ? 'Please complete the security check above the button, then press the button again.' : 'The security check didn’t finish. Please try again.',
+						'error',
+					);
+					return;
+				}
+				if (token) body.captchaToken = token;
+			}
+			if (!auth) {
+				const r = await subscribe(ctx, body);
+				if (!r.ok) {
+					showMessage(message, r.message, 'error');
+					if (captcha) captcha.reset();
+					return;
+				}
+				writeStore({ subscribed: true });
+				onDone(r.doubleOptIn ? CONFIRM_TEXT : 'Thanks! You’re subscribed.', null, r.doubleOptIn);
+				return;
+			}
+			const current = reader ? reader.lists.filter((l) => l.subscribed).map((l) => l.id) : [];
+			const wanted = mode === 'set' ? ids : Array.from(new Set(current.concat(ids)));
+			const r = await saveReader(ctx, auth, wanted);
+			if (!r.ok) {
+				showMessage(message, r.message, 'error');
+				return;
+			}
+			writeStore({ subscribed: true });
+			const state = r.state;
+			if (state.confirmationSent || state.status === 'pending') {
+				onDone('Check your inbox: we’ve sent a link to ' + state.email + ' to confirm your subscription.', state, true);
+			} else {
+				onDone(mode === 'set' ? 'Your newsletters are saved.' : 'Done! You’re subscribed.', state, false);
+			}
+		} finally {
+			button.disabled = false;
+			button.textContent = buttonText;
+		}
+	});
+}
+
+function manageLink(ctx) {
+	return ctx.accountUrl ? el('a', { href: ctx.accountUrl, text: 'manage your newsletters' }) : null;
+}
+
+function finePrint(ctx, auth) {
+	const p = el('p', { class: 'bd-nl-fine' });
+	if (auth && ctx.accountUrl) {
+		p.append('You can ', manageLink(ctx), ' any time in your account.');
+	} else {
+		p.append('Every email has a one-click unsubscribe link.');
+		if (ctx.privacyUrl) p.append(' ', el('a', { href: ctx.privacyUrl, text: 'Privacy policy' }), '.');
+	}
+	return p;
+}
+
+function identityBlock(auth, reader) {
+	if (auth) {
+		return el('p', { class: 'bd-nl-signedin' }, 'Subscribing as ', el('strong', { text: (reader && reader.email) || auth.claims.email || 'your account email' }));
+	}
+	return el('input', { class: 'bd-nl-email', type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', placeholder: 'Your email address', 'aria-label': 'Email address', required: true });
+}
+
+// ----------------------------------------------------------------------------- pop-up
+
+/** Opens the signup modal. `lists` is what this reader is offered (only the ones they don't get yet). */
+export function openPopup(ctx, { config, lists, reader, auth }) {
+	if (document.querySelector('[data-bd-nl-popup]')) return;
+	addStyles();
+	const copy = config.popup.copy;
+	const previouslyFocused = document.activeElement;
+	const titleId = 'bd-nlp-title';
+
+	const message = el('p', { class: 'bd-nl-msg', role: 'status', 'aria-live': 'polite' });
+	const button = el('button', { type: 'submit', class: 'bd-nl-btn', text: copy.buttonText });
+	const captchaBox = el('div', { class: 'bd-nl-captcha' });
+	const form = el(
+		'form',
+		{ novalidate: true },
+		el('fieldset', { class: 'bd-nl-lists' }, el('legend', { class: 'bd-nl-sr', text: 'Newsletters' }), ...lists.map((l) => listItem(l, l.defaultChecked || lists.length === 1))),
+		identityBlock(auth, reader),
+		auth ? null : captchaBox,
+		button,
+		message,
+	);
+	const card = el(
+		'div',
+		{ class: 'bd-nlp__card' },
+		el('button', { type: 'button', class: 'bd-nlp__close', 'aria-label': 'Close', text: '×', onclick: () => close(true) }),
+		el('h2', { class: 'bd-nlp__title', id: titleId, text: copy.title }),
+		copy.description ? el('p', { class: 'bd-nlp__desc', text: copy.description }) : null,
+		form,
+		finePrint(ctx, auth),
+	);
+	const overlay = el('div', { class: 'bd-nlp', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-bd-nl-popup': true }, card);
+
+	const root = document.documentElement;
+	const previousOverflow = root.style.overflow;
+	function close(dismissed) {
+		if (dismissed) writeStore({ dismissedAt: Date.now() });
+		document.removeEventListener('keydown', onKey, true);
+		overlay.classList.remove('is-open');
+		root.style.overflow = previousOverflow;
+		setTimeout(() => overlay.remove(), 200);
+		if (previouslyFocused && previouslyFocused.focus) previouslyFocused.focus();
+	}
+	function onKey(e) {
+		if (e.key === 'Escape') {
+			e.stopPropagation();
+			close(true);
+			return;
+		}
+		if (e.key !== 'Tab') return;
+		const focusables = Array.from(card.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])')).filter(
+			(n) => n.getClientRects().length,
+		);
+		if (!focusables.length) return;
+		const first = focusables[0];
+		const last = focusables[focusables.length - 1];
+		if (e.shiftKey && document.activeElement === first) {
+			e.preventDefault();
+			last.focus();
+		} else if (!e.shiftKey && document.activeElement === last) {
+			e.preventDefault();
+			first.focus();
+		}
+	}
+	overlay.addEventListener('click', (e) => {
+		if (e.target === overlay) close(true);
+	});
+	document.addEventListener('keydown', onKey, true);
+
+	wireForm({
+		form,
+		ctx,
+		auth,
+		reader,
+		source: 'popup',
+		mode: 'add',
+		captchaBox,
+		message,
+		button,
+		buttonText: copy.buttonText,
+		onDone: (text, _state, needsConfirm) => {
+			card.replaceChildren(
+				el('button', { type: 'button', class: 'bd-nlp__close', 'aria-label': 'Close', text: '×', onclick: () => close(false) }),
+				el(
+					'div',
+					{ class: 'bd-nl-done', role: 'status' },
+					el('div', { class: 'bd-nl-done__icon', 'aria-hidden': 'true', text: '✓' }),
+					el('h2', { class: 'bd-nlp__title', style: 'margin-right:0', text: needsConfirm ? 'Check your inbox' : 'You’re subscribed' }),
+					el('p', { class: 'bd-nlp__desc', text }),
+					el('button', { type: 'button', class: 'bd-nl-btn', text: 'Back to reading', onclick: () => close(false) }),
+				),
+			);
+			card.querySelector('.bd-nl-done .bd-nl-btn').focus();
+		},
+	});
+
+	root.style.overflow = 'hidden';
+	document.body.appendChild(overlay);
+	requestAnimationFrame(() => overlay.classList.add('is-open'));
+	const firstField = card.querySelector('input[type="email"]') || card.querySelector('input[name="listIds"]');
+	(firstField || card.querySelector('.bd-nlp__close')).focus({ preventScroll: true });
+}
+
+// ------------------------------------------------------------------------- inline forms
+
+/** Renders a placeholder: the opt-in page, an in-article box, or a [fluentcrm_remote_form] shortcode. */
+export async function mountInline(host, ctx, config) {
+	addStyles();
+	const kind = host.getAttribute('data-bday-newsletters');
+	if (!config || !config.enabled || !config.lists.length) {
+		if (kind === 'page') {
+			host.replaceChildren(el('p', { class: 'bd-nl-status', text: 'Newsletter signup isn’t available right now. Please check back soon.' }));
+		} else {
+			host.remove();
+		}
+		return;
+	}
+
+	const auth = readAuth();
+	const reader = auth ? await getReader(ctx, auth) : null;
+	// A signed-in reader whose subscriptions can't be read gets the anonymous form rather than a broken one.
+	const signedIn = auth && reader && reader.available ? auth : null;
+	const subscribedIds = new Set(signedIn ? reader.lists.filter((l) => l.subscribed).map((l) => l.id) : []);
+
+	if (kind === 'page') return renderPage(host, ctx, config, signedIn, reader, subscribedIds);
+
+	let lists = config.lists;
+	const only = (host.getAttribute('data-lists') || '').split(',').map(Number).filter(Boolean);
+	if (kind === 'inline') {
+		const id = Number(host.getAttribute('data-list-id'));
+		lists = lists.filter((l) => l.id === id);
+	} else if (only.length) {
+		lists = lists.filter((l) => only.includes(l.id));
+	}
+	if (signedIn) lists = lists.filter((l) => !subscribedIds.has(l.id));
+	if (!lists.length) {
+		host.remove(); // nothing to offer here: not on offer, or they already get it
+		return;
+	}
+	renderCompact(host, ctx, { kind, lists, auth: signedIn, reader });
+}
+
+function renderCompact(host, ctx, { kind, lists, auth, reader }) {
+	const single = lists.length === 1;
+	const heading =
+		kind === 'inline'
+			? 'More from our ' + (host.getAttribute('data-label') || 'newsletter') + ' column'
+			: host.getAttribute('data-title') || 'Subscribe to our newsletters';
+	const intro =
+		kind === 'inline'
+			? 'Get ' + lists[0].title + (lists[0].cadence ? ' (' + lists[0].cadence.toLowerCase() + ')' : '') + ' in your inbox.' + (lists[0].description ? ' ' + lists[0].description : '')
+			: host.getAttribute('data-description') || '';
+	const buttonText = host.getAttribute('data-button') || (auth && single ? 'Add ' + lists[0].title : 'Subscribe');
+	const message = el('p', { class: 'bd-nl-msg', role: 'status', 'aria-live': 'polite' });
+	const button = el('button', { type: 'submit', class: 'bd-nl-btn', text: buttonText });
+	const captchaBox = el('div', { class: 'bd-nl-captcha' });
+	const form = el(
+		'form',
+		{ novalidate: true },
+		single
+			? el('input', { type: 'checkbox', name: 'listIds', value: lists[0].id, checked: true, hidden: true })
+			: el('fieldset', { class: 'bd-nl-lists' }, el('legend', { class: 'bd-nl-sr', text: 'Newsletters' }), ...lists.map((l) => listItem(l, true))),
+		identityBlock(auth, reader),
+		auth ? null : captchaBox,
+		button,
+		message,
+	);
+
+	// The card styles go on only now, so a placeholder that ends up empty never shows a blank box.
+	host.classList.add(kind === 'inline' ? 'bday-newsletter-contextual' : 'bday-newsletter-form');
+	host.replaceChildren(el('h4', { text: heading }), intro ? el('p', { text: intro }) : null, form, finePrint(ctx, auth));
+	wireForm({
+		form,
+		ctx,
+		auth,
+		reader,
+		source: kind === 'inline' ? 'inline' : 'website',
+		mode: 'add',
+		captchaBox,
+		message,
+		button,
+		buttonText,
+		onDone: (text) => host.replaceChildren(el('p', { class: 'bd-nl-msg is-success', role: 'status', text })),
+	});
+}
+
+function renderPage(host, ctx, config, auth, reader, subscribedIds) {
+	const status = reader && auth ? reader.status : 'none';
+	const notes = {
+		pending: 'Your subscription is waiting for confirmation. Check your inbox for the email from us and click the link in it.',
+		unsubscribed: 'You unsubscribed from our emails earlier. Tick the newsletters you want and save to subscribe again.',
+		bounced: 'Emails to your address have been bouncing, so we can’t send newsletters to it. Contact support to fix this.',
+		complained: 'This address marked one of our emails as spam, so we can’t send newsletters to it. Contact support to fix this.',
+	};
+	const buttonText = auth ? 'Save my newsletters' : 'Subscribe';
+	const message = el('div', { class: 'bd-newsletter-form__message bd-nl-msg', role: 'status', 'aria-live': 'polite' });
+	const button = el('button', { type: 'submit', class: 'bday-newsletter-opt-in__submit', text: buttonText });
+	const captchaBox = el('div', { class: 'bd-nl-captcha', style: 'display:flex;justify-content:center' });
+
+	const cards = config.lists.map((list) => {
+		const checked = auth ? subscribedIds.has(list.id) : false;
+		return el(
+			'label',
+			{ class: 'bday-newsletter-opt-in__card' },
+			el(
+				'div',
+				{ class: 'bday-newsletter-opt-in__card-body' },
+				el('h3', { text: list.title }),
+				list.cadence ? el('span', { class: 'bday-newsletter-opt-in__cadence', text: list.cadence }) : null,
+				el('p', { class: list.description ? null : 'bday-newsletter-opt-in__no-desc', text: list.description || 'Curated updates from this beat, sent straight to your inbox.' }),
+			),
+			el(
+				'span',
+				{ class: 'bday-newsletter-opt-in__card-action bday-newsletter-opt-in__checkbox' },
+				el('input', { type: 'checkbox', name: 'listIds', value: list.id, checked, 'aria-label': list.title }),
+				el('span', { 'aria-hidden': 'true' }),
+			),
+		);
+	});
+
+	const identity = el(
+		'div',
+		{ class: 'bday-newsletter-opt-in__identity' },
+		auth
+			? el('p', { class: 'bday-newsletter-opt-in__identity-signedin' }, 'Signed in as ', el('strong', { text: reader.email }))
+			: el('div', { class: 'bday-newsletter-opt-in__identity-fields' }, el('input', { type: 'email', name: 'email', autocomplete: 'email', placeholder: 'Email address', 'aria-label': 'Email address', required: true })),
+		auth ? null : captchaBox,
+		button,
+		message,
+		auth ? el('p', { class: 'bd-nl-fine', text: 'Untick a newsletter and save to stop getting it.' }) : el('p', { class: 'bd-nl-fine', text: 'Every email has a one-click unsubscribe link.' }),
+	);
+
+	const grid = el('div', { class: 'bday-newsletter-opt-in__grid', role: 'group', 'aria-label': 'Newsletters' }, ...cards);
+	const form = el('form', { novalidate: true }, grid, identity);
+	host.replaceChildren(notes[status] ? el('p', { class: 'bd-nl-status', text: notes[status] }) : '', form);
+	// Put the Daily Brief card (rendered by the template, toggled by the SDK through the mount inside
+	// it) back at the head of the same grid, as one set of cards. Moving the node keeps that mount.
+	const brief = document.getElementById('bday-newsletter-opt-in-brief-card');
+	if (brief && !grid.contains(brief)) {
+		const oldGrid = brief.parentElement;
+		grid.prepend(brief);
+		if (oldGrid && oldGrid.children.length === 0) oldGrid.remove();
+	}
+
+	wireForm({
+		form,
+		ctx,
+		auth,
+		reader,
+		source: 'opt-in-page',
+		mode: auth ? 'set' : 'add',
+		captchaBox,
+		message,
+		button,
+		buttonText,
+		onDone: (text, state) => {
+			showMessage(message, text, 'success');
+			if (state && state.lists) {
+				for (const input of form.querySelectorAll('input[name="listIds"]')) {
+					const match = state.lists.find((l) => l.id === Number(input.value));
+					if (match) input.checked = match.subscribed;
+				}
+			} else if (!auth) {
+				form.querySelector('input[type="email"]').value = '';
+				form.querySelectorAll('input[name="listIds"]').forEach((i) => (i.checked = false));
+			}
+		},
+	});
+}

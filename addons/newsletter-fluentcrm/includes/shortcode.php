@@ -5,62 +5,31 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 add_shortcode( 'fluentcrm_remote_form', 'bday_newsletter_shortcode' );
 
+/**
+ * [fluentcrm_remote_form title="" description="" button_text="" lists="1,2"]: a signup form drawn
+ * in the browser from the console's offered newsletters (includes/service.php). `lists` narrows it
+ * to those FluentCRM list ids; lists that aren't offered in the console are left out.
+ */
 function bday_newsletter_shortcode( $atts ): string {
 	$atts = shortcode_atts(
 		array(
-			'title'       => 'Subscribe to our Newsletter',
+			'title'       => 'Subscribe to our newsletters',
 			'description' => 'Stay updated with our latest news and analysis.',
 			'button_text' => 'Subscribe',
 			'lists'       => '',
 		),
 		$atts
 	);
-
-	$all_lists = bday_newsletter_get_lists();
-	$visible_ids = '' !== $atts['lists']
-		? array_map( 'intval', explode( ',', $atts['lists'] ) )
-		: array_map( 'intval', (array) bday_newsletter_setting( 'visible_lists', array() ) );
-
-	$lists = array_values( array_filter( $all_lists, static fn( $l ) => in_array( (int) $l['id'], $visible_ids, true ) ) );
-	if ( empty( $lists ) ) {
-		return '';
-	}
-
-	ob_start();
-	?>
-	<div class="bday-newsletter-form">
-		<?php if ( $atts['title'] ) : ?><h3><?php echo esc_html( $atts['title'] ); ?></h3><?php endif; ?>
-		<?php if ( $atts['description'] ) : ?><p><?php echo esc_html( $atts['description'] ); ?></p><?php endif; ?>
-		<?php bday_newsletter_render_form_fields( $lists, $atts['button_text'] ); ?>
-	</div>
-	<?php
-	return (string) ob_get_clean();
-}
-
-/**
- * method="post" matters when the script hasn't loaded yet (or failed to).
- * The browser's default GET submit would put the reader's email in the page
- * URL, where Cloudflare, analytics and server logs would record it.
- */
-function bday_newsletter_render_form_fields( array $lists, string $button_text ): void {
-	bday_newsletter_enqueue_form_script();
-	?>
-	<form class="bday-newsletter-form__form" method="post">
-		<?php wp_nonce_field( 'bday_newsletter_subscribe', 'bday_newsletter_nonce' ); ?>
-		<div class="bday-newsletter-form__row">
-			<input type="text" name="first_name" placeholder="First name" required>
-			<input type="text" name="last_name" placeholder="Last name" required>
-		</div>
-		<input type="email" name="email" placeholder="Email address" required>
-		<div class="bday-newsletter-form__lists">
-			<?php foreach ( $lists as $list ) : ?>
-				<label><input type="checkbox" name="list_ids[]" value="<?php echo esc_attr( $list['id'] ); ?>" checked> <?php echo esc_html( $list['title'] ); ?></label>
-			<?php endforeach; ?>
-		</div>
-		<button type="submit"><?php echo esc_html( $button_text ); ?></button>
-		<div class="bday-newsletter-form__message" role="status"></div>
-	</form>
-	<?php
+	$lists = implode( ',', array_filter( array_map( 'intval', explode( ',', (string) $atts['lists'] ) ) ) );
+	return bday_newsletter_placeholder(
+		'shortcode',
+		array(
+			'title'       => (string) $atts['title'],
+			'description' => (string) $atts['description'],
+			'button'      => (string) $atts['button_text'],
+			'lists'       => $lists,
+		)
+	);
 }
 
 /**
@@ -200,108 +169,11 @@ function bday_newsletter_handle_subscribe(): void {
 }
 
 /**
- * Called by whatever renders a signup form, so the handler loads on every
- * page that has one. It used to load only on singular pages, so a form in a
- * pop-up or on the homepage or an archive fell back to a plain browser
- * submit. Forms rendered from the footer's pop-up zone still work, because
- * that zone runs before wp_footer() prints footer scripts.
- */
-function bday_newsletter_enqueue_form_script(): void {
-	static $done = false;
-	if ( $done ) {
-		return;
-	}
-	$done = true;
-	wp_register_script( 'bday-newsletter', false, array(), null, true );
-	wp_enqueue_script( 'bday-newsletter' );
-	wp_add_inline_script( 'bday-newsletter', bday_newsletter_inline_js( admin_url( 'admin-ajax.php' ) ) );
-}
-
-/**
- * One delegated submit listener, so forms added later (pop-ups) are covered
- * too.
- *
- * - A stale nonce (the page HTML is edge-cached) gets one silent retry with
- *   a fresh nonce from bday_newsletter_options.
- * - On success only the visible text fields are cleared. Before, the whole
- *   form was reset, which wiped the hidden identity fields
- *   sdk/newsletter-opt-in.ts fills in for signed-in readers, so their
- *   second submit failed.
- */
-function bday_newsletter_inline_js( string $ajax_url ): string {
-	$url = wp_json_encode( $ajax_url );
-	return <<<JS
-(function () {
-	if (window.bdayNewsletterFormsBound) return;
-	window.bdayNewsletterFormsBound = true;
-	var ajaxUrl = {$url};
-
-	function show(form, text, ok) {
-		var msg = form.querySelector('.bday-newsletter-form__message');
-		if (!msg) return;
-		msg.textContent = text;
-		msg.className = 'bday-newsletter-form__message ' + (ok ? 'is-success' : 'is-error');
-	}
-
-	function freshNonce() {
-		return fetch(ajaxUrl + '?action=bday_newsletter_options', { credentials: 'same-origin' })
-			.then(function (r) { return r.json(); })
-			.then(function (j) { return j && j.success && j.data ? j.data.nonce : null; })
-			.catch(function () { return null; });
-	}
-
-	function send(form, retried) {
-		var data = new FormData(form);
-		data.append('action', 'bday_newsletter_subscribe');
-		return fetch(ajaxUrl, { method: 'POST', body: data, credentials: 'same-origin' })
-			.then(function (r) { return r.json().catch(function () { return null; }); })
-			.then(function (json) {
-				var stale = json === -1 || (json && json.data && json.data.code === 'stale_nonce');
-				if (!stale || retried) return json;
-				return freshNonce().then(function (nonce) {
-					var field = form.querySelector('[name="bday_newsletter_nonce"]');
-					if (!nonce || !field) return json;
-					field.value = nonce;
-					return send(form, true);
-				});
-			});
-	}
-
-	document.addEventListener('submit', function (e) {
-		var form = e.target;
-		if (!form || !form.matches || !form.matches('.bday-newsletter-form__form')) return;
-		e.preventDefault();
-		if (!form.querySelector('input[name="list_ids[]"]:checked')) {
-			show(form, 'Choose at least one newsletter.', false);
-			return;
-		}
-		var button = form.querySelector('[type="submit"]');
-		if (button) button.disabled = true;
-		send(form, false)
-			.then(function (json) {
-				var ok = !!(json && json.success);
-				var text = json && json.data && json.data.message;
-				show(form, text || (ok ? 'You\'re subscribed.' : 'Something went wrong. Please try again.'), ok);
-				if (ok) {
-					form.querySelectorAll('input[type="text"], input[type="email"]').forEach(function (input) {
-						if (!input.closest('[hidden]')) input.value = '';
-					});
-				}
-			})
-			.catch(function () { show(form, 'Connection failed. Please check your connection and try again.', false); })
-			.then(function () { if (button) button.disabled = false; });
-	});
-})();
-JS;
-}
-
-/**
  * Contextual "subscribe to this column's newsletter" box appended to single
  * posts that are in a mapped category.
  *
  * It is skipped in these cases:
- * - AMP pages: they can't run the submit script, and the AMP plugin rewrites
- *   forms.
+ * - AMP pages: they can't run the newsletter script.
  * - Anything that runs the_content outside the article body: the footer's
  *   pop-up zone (every pop-up on a mapped-category article was getting its
  *   own copy of this box) and wp_head/wp_footer callbacks.
@@ -337,18 +209,13 @@ add_filter(
 			return $content;
 		}
 
-		$lists = array_values( array_filter( bday_newsletter_get_lists(), static fn( $l ) => (int) $l['id'] === $list_id ) );
-		if ( empty( $lists ) ) {
-			return $content;
-		}
-
-		ob_start();
-		?>
-		<div class="bday-newsletter-contextual">
-			<h4>More from our <?php echo esc_html( $category->name ); ?> column</h4>
-			<?php bday_newsletter_render_form_fields( $lists, 'Subscribe' ); ?>
-		</div>
-		<?php
-		return $content . (string) ob_get_clean();
+		// Drawn in the browser, and only if the console offers this list (includes/service.php).
+		return $content . bday_newsletter_placeholder(
+			'inline',
+			array(
+				'list-id' => (string) $list_id,
+				'label'   => $category->name,
+			)
+		);
 	}
 );
