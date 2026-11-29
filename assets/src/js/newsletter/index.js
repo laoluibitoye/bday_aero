@@ -8,7 +8,9 @@
  * Pop-up rules (set in the AeroPaywall console → Newsletters → Signup pop-up):
  * on/off, audience, triggers (Nth article this visit, scroll %, delay, exit intent; whichever
  * comes first), dismiss cool-down, page types, excluded paths, devices. Readers who subscribe
- * never see it again in this browser. It never opens over a paywall prompt or another dialog.
+ * never see it again in this browser. It never opens over another dialog, and by default not while
+ * an AeroPaywall register/subscribe prompt is on the page (console: "Also show it on articles where
+ * the reader is being asked to register or subscribe").
  */
 import { articleCount, getConfig, getReader, readAuth, readContext, readStore, writeStore } from './api.js';
 
@@ -50,9 +52,12 @@ function visible(el) {
 	return Boolean(el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
 }
 
-/** Something already asks the reader for their attention: a paywall prompt or an open dialog. */
-function busy() {
-	if (Array.from(document.querySelectorAll('.aero-paywall-prompt-card')).some(visible)) return 'paywall';
+/**
+ * Something already asks for the reader's attention: an open dialog, or (unless the console allows
+ * it, pages.showWithPaywallPrompt) an AeroPaywall register/subscribe prompt on the page.
+ */
+function busy(allowWithPrompt) {
+	if (!allowWithPrompt && Array.from(document.querySelectorAll('.aero-paywall-prompt-card')).some(visible)) return 'paywall';
 	const dialogs = document.querySelectorAll('[aria-modal="true"], .bday-popup.is-open');
 	return Array.from(dialogs).some((el) => !el.closest('[data-bd-nl-popup]') && visible(el)) ? 'dialog' : null;
 }
@@ -130,7 +135,7 @@ function armTriggers(trigger, fire) {
 
 /** Opens once nothing else is on screen; gives up (for this page) after ~30s of waiting, or at once on a paywall prompt. */
 function openWhenFree(args, tries = 0) {
-	const reason = busy();
+	const reason = busy(Boolean(args.config.popup.pages.showWithPaywallPrompt));
 	if (reason === 'paywall') return;
 	if (reason === 'dialog') {
 		if (tries < 15) setTimeout(() => openWhenFree(args, tries + 1), 2000);
