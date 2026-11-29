@@ -2,15 +2,17 @@
 /**
  * Addon Name: Newsletter (FluentCRM)
  * Addon Slug: newsletter-fluentcrm
- * Description: Newsletter signup forms wired to a FluentCRM mailing list.
+ * Description: Newsletter signup forms and pop-up, served by the AeroPaywall service from FluentCRM.
  * Cache Namespace: newsletter
  * Settings Tab: Newsletter
  * Default: on
  *
- * The real, working newsletter system (a REST bridge to a remote FluentCRM
- * install). The previous theme also had a second, dead "Newsletter
- * Template" page whose submit handler just did alert('not connected to
- * API') — unrelated to this system and not carried forward.
+ * Signups go through the AeroPaywall service, which owns the FluentCRM
+ * connection; which newsletters are offered and the signup pop-up's rules
+ * are set in the AeroPaywall console → Newsletters (includes/service.php).
+ * The older fc-bridge connection (includes/client.php, the admin-ajax
+ * handlers in includes/shortcode.php) stays until the SDK's My Account
+ * picker and the mobile app connector move to the service as well.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -18,5 +20,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 require_once __DIR__ . '/includes/client.php';
+require_once __DIR__ . '/includes/service.php';
 require_once __DIR__ . '/includes/shortcode.php';
 require_once __DIR__ . '/includes/settings.php';
