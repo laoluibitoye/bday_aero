@@ -20,16 +20,30 @@ add_filter(
 
 function bday_newsletter_settings_tab(): void {
 	$settings = get_option( 'bday_addon_newsletter', array() );
-	if ( isset( $_GET['bday_refresh_lists'] ) ) { // phpcs:ignore -- read-only, not the settings form submit
-		wp_cache_delete( 'lists', 'bday_newsletter' );
+	$refresh  = isset( $_GET['bday_refresh_lists'], $_GET['_wpnonce'] ) && current_user_can( 'manage_options' )
+		&& wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'bday_newsletter_refresh_lists' );
+	if ( $refresh ) {
+		bday_newsletter_refresh_lists();
 	}
-	$lists   = bday_newsletter_get_lists();
-	$visible = (array) ( $settings['visible_lists'] ?? array() );
+	$lists        = bday_newsletter_get_lists();
+	$visible      = array_map( 'intval', (array) ( $settings['visible_lists'] ?? array() ) );
+	$last_error   = get_option( BDAY_NEWSLETTER_LISTS_ERROR_OPTION );
+	$refresh_url  = wp_nonce_url( add_query_arg( 'bday_refresh_lists', '1' ), 'bday_newsletter_refresh_lists' );
+	$has_password = '' !== (string) ( $settings['api_password'] ?? '' );
 	?>
+	<?php if ( is_array( $last_error ) && ! empty( $last_error['message'] ) ) : ?>
+		<div class="notice notice-error inline"><p>
+			<strong>The CRM didn't return its newsletter lists</strong> (<?php echo esc_html( human_time_diff( (int) $last_error['time'] ) ); ?> ago): <?php echo esc_html( $last_error['message'] ); ?>
+			<?php echo empty( $lists ) ? 'Signup forms stay hidden until this works.' : 'Readers still see the last lists that loaded successfully.'; ?>
+			<a href="<?php echo esc_url( $refresh_url ); ?>">Try again</a>
+		</p></div>
+	<?php elseif ( ! empty( $lists ) && empty( array_intersect( $visible, array_map( static fn( $l ) => (int) $l['id'], $lists ) ) ) ) : ?>
+		<div class="notice notice-warning inline"><p><strong>No lists are ticked under "Visible lists"</strong>, so readers can't see any newsletters on the opt-in page, in My Account, or in the app.</p></div>
+	<?php endif; ?>
 	<table class="form-table" role="presentation"><tbody>
 		<tr><th scope="row">Remote server URL</th><td><input type="text" name="bday_addon_newsletter[remote_url]" value="<?php echo esc_attr( $settings['remote_url'] ?? '' ); ?>" class="regular-text" placeholder="https://crm.example.com" /><p class="description">The base URL of the WordPress site running FluentCRM — not this site.</p></td></tr>
 		<tr><th scope="row">Admin email</th><td><input type="email" name="bday_addon_newsletter[api_username]" value="<?php echo esc_attr( $settings['api_username'] ?? '' ); ?>" class="regular-text" /><p class="description">The username (usually an email) of a user on the remote CRM site who has an application password issued.</p></td></tr>
-		<tr><th scope="row">Application password</th><td><input type="password" name="bday_addon_newsletter[api_password]" value="<?php echo esc_attr( $settings['api_password'] ?? '' ); ?>" class="regular-text" /><p class="description">Generated on the remote CRM site under Users → Profile → Application Passwords — not that user's real login password.</p></td></tr>
+		<tr><th scope="row">Application password</th><td><input type="password" name="bday_addon_newsletter[api_password]" value="" autocomplete="new-password" class="regular-text" placeholder="<?php echo $has_password ? esc_attr( 'Saved. Leave blank to keep it.' ) : ''; ?>" /><p class="description">Generated on the remote CRM site under Users → Profile → Application Passwords — not that user's real login password.<?php echo $has_password ? ' The saved password is never shown here; type a new one only to replace it.' : ''; ?></p></td></tr>
 	</tbody></table>
 
 	<?php if ( ! empty( $lists ) ) : ?>
@@ -45,7 +59,7 @@ function bday_newsletter_settings_tab(): void {
 				<input type="text" name="bday_addon_newsletter[list_descriptions][<?php echo esc_attr( $list['id'] ); ?>]" value="<?php echo esc_attr( $descriptions[ $list['id'] ] ?? '' ); ?>" class="regular-text" placeholder="One line describing what this newsletter covers and how often it sends" />
 			</div>
 		<?php endforeach; ?>
-		<p><a href="<?php echo esc_url( add_query_arg( 'bday_refresh_lists', '1' ) ); ?>" class="button button-secondary">Sync lists from remote CRM</a></p>
+		<p><a href="<?php echo esc_url( $refresh_url ); ?>" class="button button-secondary">Sync lists from remote CRM</a></p>
 
 		<h3>Category → list mapping</h3>
 		<p class="description">When a reader opts into updates from a specific category (e.g. an in-article "Follow Economy" prompt), they're subscribed to whichever list is mapped to that category here.</p>
@@ -66,7 +80,7 @@ function bday_newsletter_settings_tab(): void {
 			<?php endforeach; ?>
 		</tbody></table>
 	<?php else : ?>
-		<p class="description">Save valid remote credentials, then reload this page to sync lists.</p>
+		<p class="description">Save valid remote credentials, then <a href="<?php echo esc_url( $refresh_url ); ?>">sync lists</a>.</p>
 	<?php endif; ?>
 	<?php
 }
@@ -91,10 +105,15 @@ add_action(
 							$descriptions[ (int) $list_id ] = $desc;
 						}
 					}
+					// The password field is rendered empty, so blank means "keep the saved one".
+					$password = sanitize_text_field( $input['api_password'] ?? '' );
+					if ( '' === $password ) {
+						$password = (string) ( get_option( 'bday_addon_newsletter', array() )['api_password'] ?? '' );
+					}
 					return array(
 						'remote_url'        => esc_url_raw( $input['remote_url'] ?? '' ),
 						'api_username'      => sanitize_email( $input['api_username'] ?? '' ),
-						'api_password'      => sanitize_text_field( $input['api_password'] ?? '' ),
+						'api_password'      => $password,
 						'visible_lists'     => array_map( 'intval', (array) ( $input['visible_lists'] ?? array() ) ),
 						'category_mappings' => $mappings,
 						'list_descriptions' => $descriptions,
@@ -103,4 +122,21 @@ add_action(
 			)
 		);
 	}
+);
+
+// New credentials should be tried right away, not after the day-long list cache or a failure back-off runs out.
+add_action(
+	'update_option_bday_addon_newsletter',
+	static function ( $old, $new ): void {
+		$old = (array) $old;
+		$new = (array) $new;
+		foreach ( array( 'remote_url', 'api_username', 'api_password' ) as $key ) {
+			if ( ( $old[ $key ] ?? '' ) !== ( $new[ $key ] ?? '' ) ) {
+				bday_newsletter_refresh_lists();
+				return;
+			}
+		}
+	},
+	10,
+	2
 );
