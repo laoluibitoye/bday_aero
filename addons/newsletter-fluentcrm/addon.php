@@ -21,5 +21,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 require_once __DIR__ . '/includes/client.php';
 require_once __DIR__ . '/includes/service.php';
+require_once __DIR__ . '/includes/term-newsletters.php';
 require_once __DIR__ . '/includes/shortcode.php';
 require_once __DIR__ . '/includes/settings.php';
