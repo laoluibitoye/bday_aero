@@ -91,7 +91,7 @@ add_action(
 			'captcha'           => $captcha,
 			'accountUrl'        => $account ? add_query_arg( 'tab', 'email-alerts', $account ) : null,
 			'privacyUrl'        => get_privacy_policy_url() ?: null,
-			// The pop-up's "See all newsletters" link.
+			// The pop-up's "Browse all newsletters" link.
 			'newsletterPageUrl' => class_exists( 'Bday_Aero_Page_Setup' ) ? Bday_Aero_Page_Setup::url_for( 'newsletter' ) : null,
 			// Where a subscriber-only newsletter sends readers who can't join it yet.
 			'subscribeUrl'      => ( $urls['subscribe'] ?? '' ) ?: null,

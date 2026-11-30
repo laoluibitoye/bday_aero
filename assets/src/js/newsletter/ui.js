@@ -20,16 +20,49 @@ function addStyles() {
 	if (stylesAdded) return;
 	stylesAdded = true;
 	const css = `
-.bd-nlp{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,15,15,.55);opacity:0;transition:opacity .2s ease}
+.bd-nlp{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(17,17,17,.55);opacity:0;transition:opacity .2s ease;font-family:var(--font-ui,'Inter',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif)}
 .bd-nlp.is-open{opacity:1}
-.bd-nlp__card{position:relative;width:100%;max-width:440px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#1a1a1a;border-radius:14px;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,.25);transform:translateY(10px);transition:transform .2s ease;text-align:left}
+.bd-nlp__card{position:relative;width:100%;max-width:640px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#111;border-top:4px solid ${ACCENT};border-radius:4px;box-shadow:0 24px 60px rgba(0,0,0,.28);transform:translateY(10px);transition:transform .2s ease;text-align:left}
 .bd-nlp.is-open .bd-nlp__card{transform:none}
-@media (max-width:600px){.bd-nlp{align-items:flex-end;padding:0}.bd-nlp__card{max-width:none;max-height:88vh;border-radius:16px 16px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))}}
-@media (prefers-reduced-motion:reduce){.bd-nlp,.bd-nlp__card{transition:none}}
-.bd-nlp__close{position:absolute;top:8px;right:8px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#555;font-size:26px;line-height:1;cursor:pointer}
+.bd-nlp__body{padding:36px 40px 28px}
+.bd-nlp__close{position:absolute;top:14px;right:14px;display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:transparent;color:#333;cursor:pointer}
 .bd-nlp__close:hover{background:#f3f3f3}
-.bd-nlp__title{margin:0 36px 6px 0;font-family:var(--font-headline,Georgia,serif);font-size:1.4rem;line-height:1.25;font-weight:800;color:#1a1a1a}
-.bd-nlp__desc{margin:0 0 14px;font-size:.92rem;line-height:1.5;color:#555}
+.bd-nlp__close:focus-visible{outline:2px solid ${ACCENT};outline-offset:2px}
+.bd-nlp__eyebrow{margin:0 44px 10px 0;font-size:.75rem;line-height:1.3;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${ACCENT}}
+.bd-nlp__title{margin:0 44px 10px 0;font-family:'Newsreader',Georgia,'Times New Roman',serif;font-size:1.95rem;line-height:1.18;font-weight:700;letter-spacing:-.01em;color:#111}
+.bd-nlp__desc{margin:0 0 22px;font-size:1rem;line-height:1.5;color:#444}
+.bd-nlp .bd-nl-lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 22px}
+.bd-nlp .bd-nl-item{gap:12px;padding:14px 16px;border:1px solid #dedede;border-radius:3px;transition:border-color .15s ease,background-color .15s ease}
+.bd-nlp .bd-nl-item:hover{border-color:#bdbdbd}
+.bd-nlp .bd-nl-item:has(input:checked){border-color:${ACCENT};background:#FEF2F2;box-shadow:none}
+.bd-nlp .bd-nl-item input{-webkit-appearance:none;appearance:none;display:grid;place-content:center;width:16px;height:16px;margin:2px 0 0;border:1.5px solid #8f8f8f;border-radius:3px;background:#fff;cursor:pointer}
+.bd-nlp .bd-nl-item input::before{content:'';width:8px;height:4px;margin-top:-2px;border-left:2px solid #111;border-bottom:2px solid #111;transform:rotate(-45deg) scale(0);transition:transform .1s ease}
+.bd-nlp .bd-nl-item input:checked{border-color:#111}
+.bd-nlp .bd-nl-item input:focus-visible{outline:none}
+.bd-nlp .bd-nl-item input:checked::before{transform:rotate(-45deg) scale(1)}
+.bd-nlp .bd-nl-item__name{font-size:.92rem;line-height:1.35;color:#111}
+.bd-nlp .bd-nl-item__about{margin-top:4px;font-size:.82rem;line-height:1.45;color:#555}
+.bd-nlp__label{display:block;margin:0 0 8px;font-size:.82rem;font-weight:600;color:#111}
+.bd-nlp__row{display:flex;gap:10px;align-items:stretch}
+.bd-nlp__row .bd-nl-email{flex:1 1 auto;min-width:0;height:48px;padding:0 14px;border:1px solid #bdbdbd;border-radius:3px}
+.bd-nlp__row .bd-nl-email::placeholder{color:#9a9a9a}
+.bd-nlp__row .bd-nl-email:focus{border-color:#111;box-shadow:0 0 0 1px #111}
+.bd-nlp__row .bd-nl-btn{flex:none;width:auto;min-height:48px;margin:0;padding:0 24px;border-radius:3px;font-size:.95rem;white-space:nowrap}
+.bd-nlp__row .bd-nl-signedin{flex:1 1 auto;align-self:center;margin:0}
+.bd-nlp__foot{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-top:20px}
+.bd-nlp__foot .bd-nl-fine{margin:0;font-size:.8rem;color:#555}
+.bd-nlp__more{flex:none;font-size:.8rem;font-weight:700;color:#111;text-decoration:underline;text-underline-offset:3px}
+.bd-nlp__more:hover{color:${ACCENT}}
+.bd-nlp__upsell{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 40px;background:#F5F3EF;border-top:1px solid #ebe7e0}
+.bd-nlp__upsell-title{display:block;margin:0;font-size:.95rem;line-height:1.35;font-weight:700;color:#111}
+.bd-nlp__upsell-text{margin:3px 0 0;font-size:.82rem;line-height:1.45;color:#555}
+.bd-nlp__upsell-btn{flex:none;display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:0 18px;border:1.5px solid #111;border-radius:3px;background:#fff;color:#111;font-size:.88rem;font-weight:700;text-decoration:none;white-space:nowrap}
+.bd-nlp__upsell-btn:hover{background:#111;color:#fff}
+.bd-nlp .bd-nl-done{padding:44px 40px 36px}
+.bd-nlp .bd-nl-btn{border-radius:3px}
+@media (max-width:600px){.bd-nlp{align-items:flex-end;padding:0}.bd-nlp__card{max-width:none;max-height:90vh;border-radius:12px 12px 0 0}.bd-nlp__body{padding:26px 18px 20px}.bd-nlp__close{top:8px;right:8px}.bd-nlp__eyebrow{font-size:.68rem}.bd-nlp__title{font-size:1.45rem}.bd-nlp__desc{margin-bottom:16px;font-size:.92rem}.bd-nlp .bd-nl-lists{grid-template-columns:1fr;gap:6px;margin-bottom:18px}.bd-nlp .bd-nl-item{align-items:center;padding:12px 14px}.bd-nlp .bd-nl-item input{margin:0}.bd-nlp .bd-nl-item__about{display:none}.bd-nlp__foot{flex-direction:column;align-items:flex-start;gap:10px;margin-top:16px}.bd-nlp__upsell{flex-direction:column;align-items:flex-start;gap:12px;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}.bd-nlp__card:not(:has(.bd-nlp__upsell)) .bd-nlp__body{padding-bottom:calc(20px + env(safe-area-inset-bottom))}.bd-nlp .bd-nl-done{padding:36px 18px calc(28px + env(safe-area-inset-bottom))}}
+@media (max-width:420px){.bd-nlp__row{flex-direction:column}.bd-nlp__row .bd-nl-btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.bd-nlp,.bd-nlp__card,.bd-nlp .bd-nl-item,.bd-nlp .bd-nl-item input::before{transition:none}}
 .bd-nl-sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .bd-nl-lists{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:0;border:0;min-width:0}
 .bd-nl-item{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid #e3e3e3;border-radius:10px;cursor:pointer;background:#fff}
@@ -56,8 +89,6 @@ function addStyles() {
 .bd-nl-fine a{color:inherit;text-decoration:underline}
 .bd-nl-done{padding:8px 0 4px;text-align:center}
 .bd-nl-done__icon{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;margin-bottom:10px;border-radius:50%;background:#ecfdf3;color:#166534;font-size:24px}
-.bd-nlp__more{display:block;margin:12px 0 0;font-size:.88rem;font-weight:700;text-align:center;color:${ACCENT};text-decoration:none}
-.bd-nlp__more:hover{text-decoration:underline}
 .bd-nl-badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-family:system-ui,sans-serif;font-size:.68rem;font-weight:700;letter-spacing:0;text-transform:none;vertical-align:2px}
 .bday-newsletter-opt-in__card{cursor:pointer}
 .bday-newsletter-opt-in__card.is-locked{cursor:default;background:#fafafa}
@@ -232,7 +263,7 @@ function wireForm({ form, ctx, auth, reader, source, mode, captchaBox, message, 
 					const visibleChallenge = captchaBox && captchaBox.querySelector('iframe') && captchaBox.getBoundingClientRect().height > 10;
 					showMessage(
 						message,
-						visibleChallenge ? 'Please complete the security check above the button, then press the button again.' : 'The security check didn’t finish. Please try again.',
+						visibleChallenge ? 'Please complete the security check, then press the button again.' : 'The security check didn’t finish. Please try again.',
 						'error',
 					);
 					return;
@@ -299,37 +330,95 @@ function identityBlock(auth, reader) {
 
 // ----------------------------------------------------------------------------- pop-up
 
+// What the pop-up shows when the service is older than these console settings (2026-11-30).
+const DEFAULT_EYEBROW = 'Newsletters from BusinessDay Pro';
+const DEFAULT_UPSELL = {
+	enabled: true,
+	title: 'Want the full story behind each briefing?',
+	text: 'BusinessDay Pro gives you every analysis, the e-paper and our research.',
+	buttonText: 'See Pro plans',
+};
+const CLOSE_ICON = '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M3 3l12 12M15 3L3 15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+function closeButton(onClick) {
+	const button = el('button', { type: 'button', class: 'bd-nlp__close', 'aria-label': 'Close', onclick: onClick });
+	button.innerHTML = CLOSE_ICON;
+	return button;
+}
+
+/** The pop-up's line under the form: how to leave, or (signed in) where to manage them. */
+function popupFinePrint(ctx, auth) {
+	const p = el('p', { class: 'bd-nl-fine' });
+	if (auth && ctx.accountUrl) {
+		p.append('You can ', manageLink(ctx), ' any time in your account.');
+	} else {
+		p.append('Changed your mind? Unsubscribe in one click, from any email.');
+		if (ctx.privacyUrl) p.append(' ', el('a', { href: ctx.privacyUrl, text: 'Privacy policy' }));
+	}
+	return p;
+}
+
 /** Opens the signup modal. `lists` is what this reader is offered (only the ones they don't get yet). */
 export function openPopup(ctx, { config, lists, reader, auth }) {
 	if (document.querySelector('[data-bd-nl-popup]')) return;
 	addStyles();
 	const copy = config.popup.copy;
+	const eyebrow = typeof copy.eyebrow === 'string' ? copy.eyebrow : DEFAULT_EYEBROW;
+	const upsell = config.popup.upsell || DEFAULT_UPSELL;
+	// The plans panel is for readers who don't pay yet, and needs the theme's subscribe page.
+	const paying = Boolean(auth && (auth.claims.subscriptionStatus === 'active' || (reader && reader.hasSubscriberAccess)));
+	const showUpsell = Boolean(upsell.enabled && upsell.title && upsell.buttonText && ctx.subscribeUrl && !paying);
 	const previouslyFocused = document.activeElement;
 	const titleId = 'bd-nlp-title';
+	const emailId = 'bd-nlp-email';
+	// Following a link out of the pop-up counts as a dismissal, so it doesn't follow them there and back.
+	const dismissOnLeave = () => writeStore({ dismissedAt: Date.now() });
 
 	const message = el('p', { class: 'bd-nl-msg', role: 'status', 'aria-live': 'polite' });
 	const button = el('button', { type: 'submit', class: 'bd-nl-btn', text: copy.buttonText });
 	const captchaBox = el('div', { class: 'bd-nl-captcha' });
+	const identity = identityBlock(auth, reader);
+	if (!auth) {
+		identity.id = emailId;
+		identity.placeholder = 'name@company.com';
+		identity.removeAttribute('aria-label'); // labelled by the visible "Email address" label
+	}
 	const form = el(
 		'form',
 		{ novalidate: true },
 		el('fieldset', { class: 'bd-nl-lists' }, el('legend', { class: 'bd-nl-sr', text: 'Newsletters' }), ...lists.map((l) => listItem(l, l.defaultChecked || lists.length === 1))),
-		identityBlock(auth, reader),
+		auth ? null : el('label', { class: 'bd-nlp__label', for: emailId, text: 'Email address' }),
+		el('div', { class: 'bd-nlp__row' }, identity, button),
 		auth ? null : captchaBox,
-		button,
 		message,
 	);
 	const card = el(
 		'div',
 		{ class: 'bd-nlp__card' },
-		el('button', { type: 'button', class: 'bd-nlp__close', 'aria-label': 'Close', text: '×', onclick: () => close(true) }),
-		el('h2', { class: 'bd-nlp__title', id: titleId, text: copy.title }),
-		copy.description ? el('p', { class: 'bd-nlp__desc', text: copy.description }) : null,
-		form,
-		// The pop-up lists only a few (console: popup.maxLists); the newsletter page has them all.
-		// Following it counts as a dismissal, so the pop-up doesn't follow them there and back.
-		ctx.newsletterPageUrl ? el('a', { class: 'bd-nlp__more', href: ctx.newsletterPageUrl, text: 'See all newsletters →', onclick: () => writeStore({ dismissedAt: Date.now() }) }) : null,
-		finePrint(ctx, auth),
+		closeButton(() => close(true)),
+		el(
+			'div',
+			{ class: 'bd-nlp__body' },
+			eyebrow ? el('p', { class: 'bd-nlp__eyebrow', text: eyebrow }) : null,
+			el('h2', { class: 'bd-nlp__title', id: titleId, text: copy.title }),
+			copy.description ? el('p', { class: 'bd-nlp__desc', text: copy.description }) : null,
+			form,
+			el(
+				'div',
+				{ class: 'bd-nlp__foot' },
+				popupFinePrint(ctx, auth),
+				// The pop-up lists only a few (console: popup.maxLists); the newsletter page has them all.
+				ctx.newsletterPageUrl ? el('a', { class: 'bd-nlp__more', href: ctx.newsletterPageUrl, text: 'Browse all newsletters', onclick: dismissOnLeave }) : null,
+			),
+		),
+		showUpsell
+			? el(
+					'div',
+					{ class: 'bd-nlp__upsell' },
+					el('div', null, el('strong', { class: 'bd-nlp__upsell-title', text: upsell.title }), upsell.text ? el('p', { class: 'bd-nlp__upsell-text', text: upsell.text }) : null),
+					el('a', { class: 'bd-nlp__upsell-btn', href: ctx.subscribeUrl, text: upsell.buttonText, onclick: dismissOnLeave }),
+				)
+			: null,
 	);
 	const overlay = el('div', { class: 'bd-nlp', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-bd-nl-popup': true }, card);
 
@@ -382,7 +471,7 @@ export function openPopup(ctx, { config, lists, reader, auth }) {
 		buttonText: copy.buttonText,
 		onDone: (text, _state, needsConfirm) => {
 			card.replaceChildren(
-				el('button', { type: 'button', class: 'bd-nlp__close', 'aria-label': 'Close', text: '×', onclick: () => close(false) }),
+				closeButton(() => close(false)),
 				el(
 					'div',
 					{ class: 'bd-nl-done', role: 'status' },
