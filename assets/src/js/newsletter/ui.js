@@ -60,6 +60,14 @@ function addStyles() {
 .bd-nlp__upsell-btn:hover{background:#111;color:#fff}
 .bd-nlp .bd-nl-done{padding:44px 40px 36px}
 .bd-nlp .bd-nl-btn{border-radius:3px}
+/* The Typography add-on forces the site's heading/body fonts (and an optional link colour) onto every
+   h1-h6, p and a with !important. The pop-up keeps its own type: these out-rank those rules. */
+.bd-nlp .bd-nlp__card p,.bd-nlp .bd-nlp__card span,.bd-nlp .bd-nlp__card strong,.bd-nlp .bd-nlp__card label,.bd-nlp .bd-nlp__card a,.bd-nlp .bd-nlp__card button,.bd-nlp .bd-nlp__card input{font-family:var(--font-ui,'Inter',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif)!important}
+.bd-nlp .bd-nlp__card .bd-nlp__title{font-family:'Newsreader',Georgia,'Times New Roman',serif!important}
+.bd-nlp .bd-nlp__card .bd-nlp__more,.bd-nlp .bd-nlp__card .bd-nlp__upsell-btn{color:#111!important}
+.bd-nlp .bd-nlp__card .bd-nlp__more:hover{color:${ACCENT}!important}
+.bd-nlp .bd-nlp__card .bd-nlp__upsell-btn:hover{color:#fff!important}
+.bd-nlp .bd-nlp__card .bd-nl-fine a{color:inherit!important}
 @media (max-width:600px){.bd-nlp{align-items:flex-end;padding:0}.bd-nlp__card{max-width:none;max-height:90vh;border-radius:12px 12px 0 0}.bd-nlp__body{padding:26px 18px 20px}.bd-nlp__close{top:8px;right:8px}.bd-nlp__eyebrow{font-size:.68rem}.bd-nlp__title{font-size:1.45rem}.bd-nlp__desc{margin-bottom:16px;font-size:.92rem}.bd-nlp .bd-nl-lists{grid-template-columns:1fr;gap:6px;margin-bottom:18px}.bd-nlp .bd-nl-item{align-items:center;padding:12px 14px}.bd-nlp .bd-nl-item input{margin:0}.bd-nlp .bd-nl-item__about{display:none}.bd-nlp__foot{flex-direction:column;align-items:flex-start;gap:10px;margin-top:16px}.bd-nlp__upsell{flex-direction:column;align-items:flex-start;gap:12px;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}.bd-nlp__card:not(:has(.bd-nlp__upsell)) .bd-nlp__body{padding-bottom:calc(20px + env(safe-area-inset-bottom))}.bd-nlp .bd-nl-done{padding:36px 18px calc(28px + env(safe-area-inset-bottom))}}
 @media (max-width:420px){.bd-nlp__row{flex-direction:column}.bd-nlp__row .bd-nl-btn{width:100%}}
 @media (prefers-reduced-motion:reduce){.bd-nlp,.bd-nlp__card,.bd-nlp .bd-nl-item,.bd-nlp .bd-nl-item input::before{transition:none}}
