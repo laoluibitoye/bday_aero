@@ -64,6 +64,7 @@ function addStyles() {
 .bday-newsletter-opt-in__card.is-locked .bday-newsletter-opt-in__checkbox{opacity:.45}
 .bd-nl-lock{display:block;margin-top:8px;font-size:.85rem;line-height:1.45;color:#555}
 .bd-nl-lock a{font-weight:700;color:${ACCENT}}
+.bd-nl-badge.is-paused{background:#e0e7ff;color:#3730a3}
 .bday-newsletter-opt-in__card:has(input:focus-visible){outline:2px solid ${ACCENT};outline-offset:2px}
 .bday-newsletter-opt-in__cadence{display:block;margin:-4px 0 8px;font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#777}
 .bd-nl-status{max-width:640px;margin:0 auto 20px;padding:10px 14px;border-radius:10px;font-size:.88rem;line-height:1.5;text-align:center;background:#fffbeb;border:1px solid #fde68a;color:#92400e}
@@ -252,7 +253,8 @@ function wireForm({ form, ctx, auth, reader, source, mode, captchaBox, message, 
 			}
 			const current = reader ? reader.lists.filter((l) => l.subscribed).map((l) => l.id) : [];
 			const wanted = mode === 'set' ? ids : Array.from(new Set(current.concat(ids)));
-			const r = await saveReader(ctx, auth, wanted);
+			// Only the newsletter page ('set') shows paused newsletters.
+			const r = await saveReader(ctx, auth, wanted, mode === 'set');
 			if (!r.ok) {
 				showMessage(message, r.message, 'error');
 				return;
@@ -512,6 +514,14 @@ function renderCompact(host, ctx, { kind, lists, term, auth, reader }) {
 	});
 }
 
+/** A paused card: why, and how to get it back. */
+function pausedNote(ctx) {
+	const note = el('span', { class: 'bd-nl-lock' }, 'Paused while your subscription is inactive. ');
+	if (ctx.subscribeUrl) note.append(el('a', { href: ctx.subscribeUrl, text: 'Subscribe again' }), ' to get it back. ');
+	note.append('Untick and save to stop it for good.');
+	return note;
+}
+
 /** Why a subscriber-only card can't be ticked, with the way to fix it. */
 function lockNote(ctx, auth) {
 	const note = el('span', { class: 'bd-nl-lock' }, 'For BusinessDay subscribers. ');
@@ -534,16 +544,23 @@ function renderPage(host, ctx, config, auth, reader, subscribedIds, hasAccess) {
 	const button = el('button', { type: 'submit', class: 'bday-newsletter-opt-in__submit', text: buttonText });
 	const captchaBox = el('div', { class: 'bd-nl-captcha', style: 'display:flex;justify-content:center' });
 
+	// Subscriber-only newsletters the reader chose but has paused while their subscription has lapsed
+	// (the service's newsletter_pauses). Shown ticked: saved that way they stay theirs and come back on
+	// renewal; saved unticked, they're forgotten.
+	const pausedIds = new Set(auth && reader ? reader.lists.filter((l) => l.paused && !l.subscribed).map((l) => l.id) : []);
+
 	const cards = config.lists.map((list) => {
-		const checked = auth ? subscribedIds.has(list.id) : false;
+		const paused = pausedIds.has(list.id);
+		const checked = auth ? subscribedIds.has(list.id) || paused : false;
 		// Subscriber-only and the reader has no active subscription: shown, but can't be ticked. One
-		// they already get stays tickable, so they can still leave it.
+		// they already get (or have paused) stays tickable, so they can still leave it.
 		const locked = Boolean(list.subscribersOnly) && !hasAccess && !checked;
 		const title = el('h3', { text: list.title });
-		if (list.subscribersOnly) title.append(el('span', { class: 'bd-nl-badge', text: 'Subscribers only' }));
+		if (paused) title.append(el('span', { class: 'bd-nl-badge is-paused', text: 'Paused' }));
+		else if (list.subscribersOnly) title.append(el('span', { class: 'bd-nl-badge', text: 'Subscribers only' }));
 		return el(
 			'label',
-			{ class: 'bday-newsletter-opt-in__card' + (locked ? ' is-locked' : '') },
+			{ class: 'bday-newsletter-opt-in__card' + (locked ? ' is-locked' : '') + (paused ? ' is-paused' : '') },
 			el(
 				'div',
 				{ class: 'bday-newsletter-opt-in__card-body' },
@@ -551,6 +568,7 @@ function renderPage(host, ctx, config, auth, reader, subscribedIds, hasAccess) {
 				list.cadence ? el('span', { class: 'bday-newsletter-opt-in__cadence', text: list.cadence }) : null,
 				el('p', { class: list.description ? null : 'bday-newsletter-opt-in__no-desc', text: list.description || 'Curated updates from this beat, sent straight to your inbox.' }),
 				locked ? lockNote(ctx, auth) : null,
+				paused ? pausedNote(ctx) : null,
 			),
 			el(
 				'span',
@@ -601,7 +619,7 @@ function renderPage(host, ctx, config, auth, reader, subscribedIds, hasAccess) {
 			if (state && state.lists) {
 				for (const input of form.querySelectorAll('input[name="listIds"]')) {
 					const match = state.lists.find((l) => l.id === Number(input.value));
-					if (match) input.checked = match.subscribed;
+					if (match) input.checked = match.subscribed || Boolean(match.paused);
 				}
 			} else if (!auth) {
 				form.querySelector('input[type="email"]').value = '';

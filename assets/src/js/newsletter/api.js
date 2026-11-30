@@ -102,13 +102,17 @@ export async function subscribe(ctx, body) {
 	return { ok: false, message: errorText(r.json, fallback) };
 }
 
-/** Sets the signed-in reader's newsletters to exactly `listIds` (offered lists only). */
-export async function saveReader(ctx, auth, listIds) {
+/**
+ * Sets the signed-in reader's newsletters to exactly `listIds` (offered lists only). `includesPaused`:
+ * the form shows paused subscriber-only newsletters, so one left out is forgotten. Forms that don't
+ * show them (the pop-up, the end-of-article box) leave it off, and paused newsletters are kept.
+ */
+export async function saveReader(ctx, auth, listIds, includesPaused = false) {
 	const r = await call(ctx.apiBaseUrl + '/me/newsletters', {
 		method: 'PUT',
 		credentials: 'omit',
 		headers: { 'content-type': 'application/json', authorization: 'Bearer ' + auth.token },
-		body: JSON.stringify({ listIds }),
+		body: JSON.stringify(includesPaused ? { listIds, includesPaused: true } : { listIds }),
 	});
 	if (r.ok && r.json) {
 		readerPromise = Promise.resolve(r.json.data);
