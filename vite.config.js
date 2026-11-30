@@ -27,10 +27,20 @@ export default defineConfig({
 		outDir: 'assets/build',
 		emptyOutDir: true,
 		manifest: true,
+		// No <link rel="modulepreload"> helper. It would preload the newsletter UI chunk by the
+		// absolute `base` above (/wp-content/themes/Bday_Aero/…), but on businessday.ng the theme
+		// folder is bday_aero and the server is case-sensitive: the preload 404s, and Vite 5 then
+		// rejects the dynamic import, so the pop-up would never load. The import itself is
+		// relative (./ui.[hash].js) and works from any folder name.
+		modulePreload: false,
 		rollupOptions: {
 			input: {
 				main: 'assets/src/scss/main.scss',
 				script: 'assets/src/js/script.js',
+				// The newsletter bootstrap (addons/newsletter-fluentcrm/includes/service.php). Its form and
+				// pop-up code (newsletter/ui.js) is a dynamic import, so Vite emits it as a separate chunk
+				// that only loads when something is actually shown.
+				newsletter: 'assets/src/js/newsletter/index.js',
 				'admin-app': 'assets/src/js/admin-app/main.tsx',
 			},
 			output: {
