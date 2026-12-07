@@ -20,6 +20,10 @@ if ( have_posts() ) :
 	$cats = wp_get_post_categories( get_the_ID(), array( 'fields' => 'slugs' ) );
 	if ( array_intersect( array( 'e-paper', 'e-edition' ), $cats ) && Bday_Addon_Loader::is_enabled( 'e-edition' ) ) {
 		get_template_part( 'template-parts/single', 'edition' );
+	} elseif ( function_exists( 'bday_liveblog_is_live_blog' ) && bday_liveblog_is_live_blog( get_the_ID() ) ) {
+		// A post flagged as a live blog (addons/live-blog). The function only
+		// exists while that add-on is on; off, the post renders as an article.
+		get_template_part( 'addons/live-blog/template-parts/single', 'liveblog' );
 	} else {
 		get_template_part( 'template-parts/single', 'default' );
 	}
