@@ -28,7 +28,7 @@ function bday_get_posts( array $args = array() ): array {
 
 	$args = wp_parse_args( $args, $defaults );
 
-	// Freshness on publish/update is now handled by save_post bumping the
+	// Freshness on publish/update is now handled by wp_after_insert_post bumping the
 	// namespace's generation (class-query-cache.php), not by a short TTL —
 	// a hashed-args key here can be invalidated the moment relevant
 	// content changes, generation and all, without needing to know the
