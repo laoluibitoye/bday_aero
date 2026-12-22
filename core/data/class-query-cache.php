@@ -115,8 +115,8 @@ final class Bday_Query_Cache {
 	 * never read again (they expire out of the object cache/transients on
 	 * their own TTL). Use this for hashed-args caches (bday_get_posts()
 	 * listings, etc.) where forget() can't target a specific key because
-	 * the key is an md5 of args not known in advance; see save_post hook
-	 * below for the actual invalidation trigger.
+	 * the key is an md5 of args not known in advance; see the
+	 * wp_after_insert_post hook below for the actual invalidation trigger.
 	 */
 	public static function bump_generation( string $namespace ): void {
 		$option = 'bday_cache_gen_' . $namespace;
@@ -190,11 +190,30 @@ final class Bday_Query_Cache {
  * taxonomy-podcast_series.php, not something introduced here; both are
  * bumped together since fixing the inconsistency itself is a separate,
  * lower-priority cleanup.
+ *
+ * Only saves that touch published content bump (2026-12-18 RDS overload,
+ * 1040% DB load). Every listing above reads published posts only, but the
+ * hook used to be save_post with no status check, and WordPress saves an
+ * author's draft autosave over the draft itself (wp_autosave() ->
+ * edit_post()), not as a revision. So each open draft dropped all eight
+ * 'post' namespaces about once a minute, and with a newsroom writing,
+ * the homepage and section rails were rebuilt from MySQL almost
+ * continuously. Now a save bumps only when the post was published before
+ * it or is published after it: publish, update, unpublish, trash, and
+ * scheduled posts going live (wp_publish_post()).
+ *
+ * wp_after_insert_post (not save_post) because it carries the pre-save
+ * post and fires after terms and the featured image are written, REST
+ * saves included, so the rebuilt listing sees the finished post.
  */
 add_action(
-	'save_post',
-	static function ( int $post_id, WP_Post $post ): void {
+	'wp_after_insert_post',
+	static function ( int $post_id, WP_Post $post, bool $update, ?WP_Post $post_before ): void {
 		if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) ) {
+			return;
+		}
+		$was_published = null !== $post_before && 'publish' === $post_before->post_status;
+		if ( 'publish' !== $post->post_status && ! $was_published ) {
 			return;
 		}
 		$namespaces_by_type = array(
@@ -211,5 +230,5 @@ add_action(
 		}
 	},
 	10,
-	2
+	4
 );
