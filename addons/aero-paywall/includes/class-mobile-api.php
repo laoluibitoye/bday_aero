@@ -166,7 +166,7 @@ final class Bday_Aero_Mobile_Api {
 	 * meter count, every time.
 	 *
 	 * A second, durable identity already existed and went completely
-	 * unused for this: Bday_Aero_Device_Cookie sets a real, server-issued
+	 * unused for this: Bday_Aero_Device_Cookie set a real, server-issued
 	 * HTTP cookie (2-year TTL) on every request via `init`, but nothing in
 	 * the actual entitlement/counting path ever read it — only a
 	 * fire-and-forget analytics ping did. Preferring it here means the
@@ -189,7 +189,7 @@ final class Bday_Aero_Mobile_Api {
 	 * Field-tested finding (2026-09-10): the native mobile app calls this
 	 * route with a bare fetch() (BDay_Mobile_2026/app/src/lib/api/wpClient.ts)
 	 * that never stores or resends Set-Cookie — it has no cookie jar at
-	 * all. Bday_Aero_Device_Cookie::maybe_set() runs unconditionally on
+	 * all. Bday_Aero_Device_Cookie::maybe_set() then ran unconditionally on
 	 * every request's `init` hook, so with no cookie ever arriving from
 	 * the app, it minted a brand-new random UUID on every single article
 	 * open and that one-shot value won the preference above every time,
@@ -200,6 +200,10 @@ final class Bday_Aero_Mobile_Api {
 	 * collapsing) — mobile has no cookie jar, so trust its header
 	 * directly instead of entering the cookie-preferring path meant for
 	 * browsers.
+	 *
+	 * Since the 2026-12-21 outage this route is the only place the browser
+	 * cookie is issued (Bday_Aero_Device_Cookie::get_or_issue()), not
+	 * every request's `init`; see that method for why.
 	 */
 	/**
 	 * Validates the raw wp-admin session cookie directly (bypassing the nonce-gated REST
@@ -231,7 +235,7 @@ final class Bday_Aero_Mobile_Api {
 			return (string) ( $request->get_header( 'x-device-id' ) ?? '' );
 		}
 
-		$cookie_id = Bday_Aero_Device_Cookie::get();
+		$cookie_id = Bday_Aero_Device_Cookie::get_or_issue();
 		if ( null !== $cookie_id ) {
 			return $cookie_id;
 		}
