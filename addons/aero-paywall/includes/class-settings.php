@@ -172,7 +172,14 @@ final class Bday_Aero_Settings {
 		return (bool) get_option( self::JSONLD_ENABLED, true );
 	}
 
-	/** @return array<string, int[]> */
+	/**
+	 * @return array<string, int[]> taxonomy => term ids
+	 *
+	 * "Never gated" content: is_premium() treats it as free in every mode, and
+	 * under Global lock and Hard Wall (which gate every article whatever its premium status) it
+	 * is what anyone can still read without an account — see
+	 * Bday_Aero_Content_Gate::is_exempt_for_mode().
+	 */
 	public static function restriction_exceptions(): array {
 		$terms = get_option( self::RESTRICTION_EXCEPTIONS, array() );
 		return is_array( $terms ) ? $terms : array();
@@ -185,9 +192,9 @@ final class Bday_Aero_Settings {
 	 * mode, however far the reader's own free-article count has climbed —
 	 * "sponsored"/"partnered content" is the motivating case (Editor-
 	 * requested, 2026-09-28). Deliberately its own setting, not a reuse of
-	 * restriction_exceptions() above: that one only ever affects whether a
-	 * post is classified *premium*, which Hybrid's register/profile ladder
-	 * runs regardless of — a post can be exempt here and still be free (the
+	 * restriction_exceptions() above: outside Global lock/Hard Wall that one only affects
+	 * whether a post is classified *premium*, which Hybrid's register/profile
+	 * ladder runs regardless of — a post can be exempt here and still be free (the
 	 * common case), still be premium (this setting then does nothing; see
 	 * Bday_Aero_Registration_Exemptions), or an exceptions-listed category
 	 * could independently also be listed here. Empty by default, same as

@@ -1120,6 +1120,18 @@
   padding: 3px 11px;
 }
 
+/* Inline mode-specific note inside a Card (e.g. Category limits under Hard Wall). */
+.aero-inline-notice {
+  margin: 0 0 var(--aero-space-3);
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--aero-warning);
+  background: var(--aero-warning-bg);
+  border: 1px solid var(--aero-warning-border);
+  border-radius: var(--aero-radius);
+}
+
 /* Gating mode selector — 4 full-sentence options, so a vertical list of
    Card-wrapped radio rows reads better here than .aero-segmented (that
    control's own doc comment says it's meant for 2-3 short choices, and its

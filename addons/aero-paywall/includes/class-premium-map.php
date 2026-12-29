@@ -256,6 +256,17 @@ final class Bday_Aero_Premium_Map {
 		return self::$resolved_cache[ $post_id ] = self::terms_match( $post_id, Bday_Aero_Settings::premium_terms() );
 	}
 
+	/**
+	 * Whether $post_id is in a "Restriction exceptions" category/tag (the Gating tab's
+	 * "never gated" list). is_premium() already treats these as free; under Global lock
+	 * and Hard Wall — which gate every article whatever its premium status — this is what marks the
+	 * content anyone can still read without an account (Bday_Aero_Content_Gate::
+	 * is_exempt_for_mode()). Not memoized: called at most a couple of times per request.
+	 */
+	public static function is_restriction_exception( int $post_id ): bool {
+		return self::terms_match( $post_id, Bday_Aero_Settings::restriction_exceptions() );
+	}
+
 	/** @param array<string, int[]> $taxonomy_term_map */
 	private static function terms_match( int $post_id, array $taxonomy_term_map ): bool {
 		if ( empty( $taxonomy_term_map ) ) {

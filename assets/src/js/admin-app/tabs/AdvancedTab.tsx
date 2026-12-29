@@ -72,25 +72,33 @@ export function AdvancedTab({
           onChange={(v) => saveMeteringField('meter_cycle_days', v)}
         />
         <div className="aero-metering-grid">
+          {/* 0 switches the register or profile prompt off (Subscription Service skips that step). */}
           <NumberField
             label="Register prompt at"
             value={thresholds.stage2}
-            min={1}
+            min={0}
             onChange={(v) => saveMeteringField('funnel_thresholds', { ...thresholds, stage2: v })}
+            description={thresholds.stage2 === 0 ? 'Off — never asked to register.' : '0 = off.'}
           />
           <NumberField
             label="Profile prompt at"
             value={thresholds.stage3}
-            min={1}
+            min={0}
             onChange={(v) => saveMeteringField('funnel_thresholds', { ...thresholds, stage3: v })}
+            description={thresholds.stage3 === 0 ? 'Off — never asked to complete a profile.' : '0 = off.'}
           />
           <NumberField
             label="Hard lock at"
             value={thresholds.stage4}
             min={1}
             onChange={(v) => saveMeteringField('funnel_thresholds', { ...thresholds, stage4: v })}
+            description={thresholds.stage4 === 1 ? 'Locked from the first gated article.' : undefined}
           />
         </div>
+        <p className="aero-field__description">
+          Steps that are on must increase left to right. With both prompts at 0 and the hard lock at 1, a reader goes straight to
+          the subscribe wall — which includes creating an account — the first time they open gated content.
+        </p>
         <Button variant="ghost" onClick={refreshMetering} disabled={savingMetering}>
           Refresh from server
         </Button>

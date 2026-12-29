@@ -97,8 +97,13 @@ final class Bday_Aero_Mobile_Api {
 		// WP-local paywall_mode toggle's hard-mode value has been retired in
 		// favor of meter_scope_mode being the single source of truth.
 		$global_lock = in_array( $scope_mode, array( 'global_lock', 'hard_wall' ), true );
-		$is_gated    = Bday_Aero_Settings::enabled() && Bday_Aero_License_Client::is_active()
-			&& ( $is_premium || $global_lock );
+		// Restriction exceptions under Global lock / Hard Wall: the categories/tags anyone can
+		// read without an account, while every other article is gated (same rule as
+		// Bday_Aero_Content_Gate::is_gated_by_mode(), so the page and this route agree).
+		$gating_active = Bday_Aero_Settings::enabled() && Bday_Aero_License_Client::is_active();
+		$always_free   = $gating_active && $global_lock
+			&& Bday_Aero_Content_Gate::is_exempt_for_mode( $post_id, $is_premium, $scope_mode );
+		$is_gated      = $gating_active && ( $is_premium || ( $global_lock && ! $always_free ) );
 
 		$content = apply_filters( 'the_content', $post->post_content );
 		$preview = wp_trim_words( wp_strip_all_tags( $post->post_content ), Bday_Aero_Settings::preview_word_count() );
@@ -119,8 +124,20 @@ final class Bday_Aero_Mobile_Api {
 			// signed-in-but-not-subscribed readers, etc. — reusing it here
 			// is what actually turns "counts every view" into "and gates
 			// once you're over the line," not a second, parallel check.
-			// (Only 'hybrid' ever reaches this branch in practice —
-			// global_lock/hard_wall already forced $is_gated true above.)
+			// (Reached by free articles under 'hybrid' and 'restricted_only', by a
+			// Global lock / Hard Wall Restriction exception, and by everything when
+			// gating is switched off — global_lock/hard_wall otherwise forced
+			// $is_gated true above.)
+			if ( $always_free ) {
+				// Always open: the page already rendered this article in full, so failing
+				// closed here (an unreachable meter, no device id) would only make the SDK
+				// lock free content it can't un-show. resolve_entitlement() is still called,
+				// for two things: the reader's real isSubscriber (the SDK strips ads when
+				// it's true, so a guest must not get `true`), and the meter's record of the
+				// view (sent exempt, so it shows in analytics without counting).
+				$entitlement = $this->resolve_entitlement( $request, $post_id, $is_premium, $scope_mode );
+				return $this->response( $post, $is_premium, 'open', null, null, $entitlement['isSubscriber'], $preview, $content );
+			}
 			if ( 'hybrid' === $scope_mode ) {
 				$entitlement = $this->resolve_entitlement( $request, $post_id, $is_premium, $scope_mode );
 				if ( ! $entitlement['open'] ) {
@@ -137,7 +154,11 @@ final class Bday_Aero_Mobile_Api {
 				// anything currently consumes it.
 				return $this->response( $post, $is_premium, $entitlement['stage'], $entitlement['remaining'], $entitlement['remainingToRegister'], $entitlement['isSubscriber'], $preview, $content );
 			}
-			return $this->response( $post, $is_premium, 'open', null, null, true, $preview, $content );
+			// A free article under Restricted only (or with gating switched off). This used to
+			// hardcode isSubscriber `true` — and the SDK strips every ad from the page when it
+			// sees that (index.ts → initAdFree()), so every reader of every free article was
+			// served ad-free. Only a reader whose own token says they have full access gets it.
+			return $this->response( $post, $is_premium, 'open', null, null, self::identify_reader( $request )['fullAccess'], $preview, $content );
 		}
 
 		$gift_token = $request->get_header( 'x-gift-token' );
@@ -278,6 +299,66 @@ final class Bday_Aero_Mobile_Api {
 	}
 
 	/**
+	 * Who is asking, from their bearer token. `entitlement` is the verified reader (null for
+	 * a guest, an invalid token or a staff token); `fullAccess` is true for an active
+	 * subscriber or a staff member in a bypass role, the readers who see everything.
+	 * Shared by resolve_entitlement() and resolve_article()'s free-article answer, so the
+	 * `isSubscriber` the SDK strips ads on is decided the same way on every path.
+	 *
+	 * @return array{entitlement: array<string, mixed>|null, fullAccess: bool}
+	 */
+	private static function identify_reader( WP_REST_Request $request ): array {
+		$auth  = self::get_authorization_header( $request );
+		$token = str_starts_with( $auth, 'Bearer ' ) ? substr( $auth, 7 ) : null;
+		// Delegates the actual "verify this reader's token against the
+		// JWKS and check subscriptionStatus" logic to the shared resolver
+		// (class-entitlement-resolver.php) — also used by
+		// class-content-gate.php's SSR render, so there's exactly one
+		// implementation of that check, not two drifting independently.
+		$entitlement = null !== $token ? Bday_Aero_Entitlement_Resolver::resolve_for_current_request( $token ) : null;
+		if ( null === $entitlement ) {
+			return array( 'entitlement' => null, 'fullAccess' => false );
+		}
+
+		/**
+		 * Launch-blocker decision (bypass_roles has no mobile equivalent — Option B): mirrors
+		 * the website's staff/internal bypass_roles setting for mobile. On the website,
+		 * Bday_Aero_Content_Gate checks a live WP session's roles directly; a mobile reader
+		 * has no WP session at all (auth is purely a subscription-service JWT), so this
+		 * resolves the WP user by the token's own `email` claim — always present, every
+		 * subscription-service access token is signed with `sub`+`email` — and reuses the
+		 * exact same bypass_roles() check via the now-public
+		 * Bday_Aero_Content_Gate::current_user_has_bypass_role(), instead of a second,
+		 * independently-drifting implementation of the same rule.
+		 */
+		$email = $entitlement['claims']['email'] ?? null;
+		if ( is_string( $email ) && '' !== $email ) {
+			$wp_user = get_user_by( 'email', $email );
+			if ( $wp_user && Bday_Aero_Content_Gate::current_user_has_bypass_role( $wp_user ) ) {
+				return array( 'entitlement' => $entitlement, 'fullAccess' => true );
+			}
+		}
+
+		/**
+		 * A verified, non-staff token only means "this is a real
+		 * signed-in reader" — it does NOT mean "this reader has
+		 * paid." Bug found live while seeding test content: this
+		 * used to return open+isSubscriber unconditionally for any
+		 * valid reader token, so every registered-but-free account
+		 * read unlimited premium content through the exact route
+		 * the SDK uses to unlock articles — the paywall was a
+		 * no-op for anyone who'd merely signed up. subscription-
+		 * service bakes the real answer into every token it issues
+		 * (EntitlementClaimsService, checked on login/register/
+		 * refresh/checkout-verify) as `subscriptionStatus`, the
+		 * same claim the SDK's own nav-sync.ts already trusts
+		 * client-side for UI state — reusing it here, not
+		 * inventing a new signal.
+		 */
+		return array( 'entitlement' => $entitlement, 'fullAccess' => (bool) $entitlement['isSubscriber'] );
+	}
+
+	/**
 	 * @param bool $is_premium Whether $post_id is premium — needed here (rather than
 	 *   re-derived) because both new Hybrid-only reader-facing knobs below
 	 *   (registration-exempt terms, the guest-free-articles toggle) only ever apply to
@@ -288,76 +369,31 @@ final class Bday_Aero_Mobile_Api {
 	 * @return array{open: bool, stage: string, remaining: int|null, remainingToRegister: int|null, isSubscriber: bool}
 	 */
 	private function resolve_entitlement( WP_REST_Request $request, int $post_id, bool $is_premium, string $scope_mode ): array {
-		$is_authenticated_reader = false;
-
-		$auth  = self::get_authorization_header( $request );
-		$token = str_starts_with( $auth, 'Bearer ' ) ? substr( $auth, 7 ) : null;
-		// Delegates the actual "verify this reader's token against the
-		// JWKS and check subscriptionStatus" logic to the shared resolver
-		// (class-entitlement-resolver.php) — also used by
-		// class-content-gate.php's SSR render, so there's exactly one
-		// implementation of that check, not two drifting independently.
-		$entitlement = null !== $token ? Bday_Aero_Entitlement_Resolver::resolve_for_current_request( $token ) : null;
-		if ( null !== $entitlement ) {
-			/**
-			 * Launch-blocker decision (bypass_roles has no mobile equivalent — Option B): mirrors
-			 * the website's staff/internal bypass_roles setting for mobile. On the website,
-			 * Bday_Aero_Content_Gate checks a live WP session's roles directly; a mobile reader
-			 * has no WP session at all (auth is purely a subscription-service JWT), so this
-			 * resolves the WP user by the token's own `email` claim — always present, every
-			 * subscription-service access token is signed with `sub`+`email` — and reuses the
-			 * exact same bypass_roles() check via the now-public
-			 * Bday_Aero_Content_Gate::current_user_has_bypass_role(), instead of a second,
-			 * independently-drifting implementation of the same rule.
-			 */
-			$email = $entitlement['claims']['email'] ?? null;
-			if ( is_string( $email ) && '' !== $email ) {
-				$wp_user = get_user_by( 'email', $email );
-				if ( $wp_user && Bday_Aero_Content_Gate::current_user_has_bypass_role( $wp_user ) ) {
-					return array( 'open' => true, 'stage' => 'open', 'remaining' => null, 'remainingToRegister' => null, 'isSubscriber' => true );
-				}
-			}
-
-			/**
-			 * A verified, non-staff token only means "this is a real
-			 * signed-in reader" — it does NOT mean "this reader has
-			 * paid." Bug found live while seeding test content: this
-			 * used to return open+isSubscriber unconditionally for any
-			 * valid reader token, so every registered-but-free account
-			 * read unlimited premium content through the exact route
-			 * the SDK uses to unlock articles — the paywall was a
-			 * no-op for anyone who'd merely signed up. subscription-
-			 * service bakes the real answer into every token it issues
-			 * (EntitlementClaimsService, checked on login/register/
-			 * refresh/checkout-verify) as `subscriptionStatus`, the
-			 * same claim the SDK's own nav-sync.ts already trusts
-			 * client-side for UI state — reusing it here, not
-			 * inventing a new signal.
-			 */
-			if ( $entitlement['isSubscriber'] ) {
-				return array( 'open' => true, 'stage' => 'open', 'remaining' => null, 'remainingToRegister' => null, 'isSubscriber' => true );
-			}
-			// Signed in but not subscribed: same free-article meter an
-			// anonymous reader gets, not an automatic pass — falls
-			// through to the device-id/meter check below. Remembered
-			// so the *stage* we hand back once that meter is
-			// exhausted skips register/profile prompts (below).
-			$is_authenticated_reader = true;
+		$reader = self::identify_reader( $request );
+		if ( $reader['fullAccess'] ) {
+			return array( 'open' => true, 'stage' => 'open', 'remaining' => null, 'remainingToRegister' => null, 'isSubscriber' => true );
 		}
+		$entitlement = $reader['entitlement'];
+		// Signed in but not subscribed: same free-article meter an
+		// anonymous reader gets, not an automatic pass — falls
+		// through to the device-id/meter check below. Remembered
+		// so the *stage* we hand back once that meter is
+		// exhausted skips register/profile prompts (below).
+		$is_authenticated_reader = null !== $entitlement;
 
 		$device_id = self::resolve_device_id( $request );
 		if ( '' === $device_id ) {
 			return array( 'open' => false, 'stage' => 'paid_lock', 'remaining' => 0, 'remainingToRegister' => 0, 'isSubscriber' => false );
 		}
 
-		// Registration-exempt content (WP-admin's "Registration exceptions" category/tag
-		// picker — Sponsored, Partnered Content, etc.; Editor-requested, 2026-09-28) —
-		// resolved here, WP-side, since only WordPress knows a post's taxonomy terms;
-		// subscription-service (MeterController.check()) is what actually decides
-		// whether it applies (hybrid + non-premium — both already guaranteed by the
-		// two call sites that reach this function, but re-checked server-side too,
-		// same defense-in-depth as every other gating decision in this codebase).
-		$is_exempt = ! $is_premium && 'hybrid' === $scope_mode && Bday_Aero_Registration_Exemptions::matches( $post_id );
+		// Content the current mode never gates — Hybrid: WP-admin's "Registration exceptions"
+		// category/tag picker (Sponsored, Partnered Content, etc.; Editor-requested,
+		// 2026-09-28); Hard Wall: its "Restriction exceptions" (free without an account).
+		// Resolved here, WP-side, since only WordPress knows a post's taxonomy terms;
+		// subscription-service (MeterController.check()) re-checks that it applies (same
+		// modes, non-premium only) — same defense-in-depth as every other gating decision
+		// in this codebase.
+		$is_exempt = Bday_Aero_Content_Gate::is_exempt_for_mode( $post_id, $is_premium, $scope_mode );
 
 		$meter = Bday_Aero_Meter_Client::check(
 			$device_id,
