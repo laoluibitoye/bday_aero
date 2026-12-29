@@ -57,8 +57,14 @@ $gated_content = bday_aero_gate_content( $post_id, $rendered_content );
 		 * in for one (a different, lower-quality thing than a
 		 * deliberately-written dek — WSJ's own decks are always
 		 * hand-written, never derived).
+		 *
+		 * has_excerpt() is what enforces that: get_the_excerpt() alone falls
+		 * back to the first 55 words of the body when no excerpt was written,
+		 * which on a gated article printed the opening of the locked text
+		 * above the paywall (in full under Hard Wall, which shows no preview),
+		 * and on a free article repeated its first paragraph.
 		 */
-		$bday_dek = get_the_excerpt( $post_id );
+		$bday_dek = has_excerpt( $post_id ) ? get_the_excerpt( $post_id ) : '';
 		?>
 		<?php if ( $bday_dek ) : ?>
 			<p class="bday-article-dek"><?php echo esc_html( $bday_dek ); ?></p>

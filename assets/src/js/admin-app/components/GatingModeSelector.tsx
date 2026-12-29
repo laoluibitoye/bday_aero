@@ -15,8 +15,8 @@ interface GatingModeOption {
 // "Hybrid (recommended)"/"Global lock" there), so a WP admin and an
 // admin-web staffer describing the same setting to each other were using
 // different vocabulary for it. hard_wall has no free-preview state at all —
-// SDK/backend treat it as "every restricted article is locked for every
-// non-subscriber, no metering."
+// SDK/backend treat it as "every article is locked for every non-subscriber,
+// no metering", except the Gating tab's Restriction exceptions.
 export const GATING_MODE_OPTIONS: GatingModeOption[] = [
   {
     value: 'restricted_only',
@@ -31,12 +31,12 @@ export const GATING_MODE_OPTIONS: GatingModeOption[] = [
   {
     value: 'global_lock',
     label: 'Global lock',
-    description: 'Every article counts and every article is gated once the limit is hit — including free content.',
+    description: 'Every article counts and every article is gated once the limit is hit — including free content. Categories and tags listed under Restriction exceptions in WordPress stay free and never count.',
   },
   {
     value: 'hard_wall',
     label: 'Hard Wall',
-    description: 'No free reads at all. Every restricted article is locked immediately for every non-subscriber.',
+    description: 'No metered free reads. Every article is locked immediately for every non-subscriber, except categories and tags listed under Restriction exceptions in WordPress, which anyone can read without an account.',
   },
 ];
 
