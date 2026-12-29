@@ -132,8 +132,22 @@ export function GatingTab({
       {categoryTaxonomy && (
         <Card
           title="Category limits"
-          description="A quicker way to set a per-category free-read cap without opening the full rule editor below. This is the same rule list the Advanced editor manages — the two always stay in sync."
+          description="A quicker way to set a per-category free-read cap without opening the full rule editor below. This is the same rule list the Advanced editor manages — the two always stay in sync. “Free” here means no per-category cap: it doesn't override Premium categories above, and it doesn't unlock a category in Global lock or Hard Wall — use Restriction exceptions below for that."
         >
+          {/* Hard Wall locks every non-exception article whatever its rules; Global lock still
+              applies Metered/Locked caps, but "Free" doesn't lift the site-wide paywall. */}
+          {connectorSettings.meter_scope_mode === 'hard_wall' && (
+            <p className="aero-inline-notice" role="note">
+              Hard Wall locks every article except Restriction exceptions, so this table has no effect in this mode. To make a
+              category free to read, add it to Restriction exceptions below.
+            </p>
+          )}
+          {connectorSettings.meter_scope_mode === 'global_lock' && (
+            <p className="aero-inline-notice" role="note">
+              In Global lock, “Free” only means no extra cap for that category — readers still reach the site-wide paywall. To
+              make a category free to read, add it to Restriction exceptions below.
+            </p>
+          )}
           <CategoryOverrideTable taxonomy={categoryTaxonomy} restrictedPostTypes={restrictedPostTypes} rules={rules} setRules={setRules} />
         </Card>
       )}
@@ -148,7 +162,10 @@ export function GatingTab({
         />
       </Card>
 
-      <Card title="Restriction exceptions" description="Content in these categories/tags is never gated, even if it would otherwise match a rule above.">
+      <Card
+        title="Restriction exceptions"
+        description="Content in these categories/tags is never gated, even if it would otherwise match a rule above. In Global lock and Hard Wall modes, this is what anyone can read without an account, and it never counts toward a reader's free limit — every other article is gated (a post set to “Force premium” stays locked). Save this list before switching to either mode, so these sections are never locked in between."
+      >
         <ExceptionsEditor
           value={settings.aero_paywall_restriction_exceptions}
           taxonomies={boot.taxonomies}

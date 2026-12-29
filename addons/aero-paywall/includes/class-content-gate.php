@@ -44,7 +44,7 @@ final class Bday_Aero_Content_Gate {
 		}
 
 		$is_premium = $this->premium_map->is_premium( $post_id );
-		if ( ! self::is_gated_by_mode( $is_premium ) ) {
+		if ( ! self::is_gated_by_mode( $is_premium, $post_id ) ) {
 			self::maybe_count_ungated_view( $is_premium, $post_id );
 			return $content;
 		}
@@ -113,7 +113,30 @@ final class Bday_Aero_Content_Gate {
 		if ( self::current_user_has_bypass_role() ) {
 			return false;
 		}
-		return self::is_gated_by_mode( $this->premium_map->is_premium( $post_id ) );
+		return self::is_gated_by_mode( $this->premium_map->is_premium( $post_id ), $post_id );
+	}
+
+	/**
+	 * Whether the current scope mode never gates $post_id — reported to the meter as
+	 * `exempt`, and re-checked there (MeterController.check(): same modes, non-premium only):
+	 *  - hybrid: "Registration exceptions" — never asked to register or complete a profile.
+	 *  - global_lock / hard_wall: "Restriction exceptions" — anyone can read it without an
+	 *    account and it never counts toward the reader's limit, while every other article
+	 *    is gated.
+	 * Premium content is never exempt. Under Global lock / Hard Wall that only means a post
+	 * set to "Force premium": is_premium() already treats a Restriction-exceptions post as free.
+	 */
+	public static function is_exempt_for_mode( int $post_id, bool $is_premium, string $scope_mode ): bool {
+		if ( $is_premium ) {
+			return false;
+		}
+		if ( 'hybrid' === $scope_mode ) {
+			return Bday_Aero_Registration_Exemptions::matches( $post_id );
+		}
+		if ( 'global_lock' === $scope_mode || 'hard_wall' === $scope_mode ) {
+			return Bday_Aero_Premium_Map::is_restriction_exception( $post_id );
+		}
+		return false;
 	}
 
 	/**
@@ -131,13 +154,21 @@ final class Bday_Aero_Content_Gate {
 	 * both those modes) — global_lock is the one mode that means every
 	 * article, not just premium ones, should go through the same
 	 * entitlement/meter check once a reader's free views run out.
+	 *
+	 * Hard Wall gates every article too. Both make one exception: the
+	 * Restriction exceptions, which anyone can read without an account. That
+	 * list's own Gating-tab promise is "never gated", which both modes used to
+	 * ignore.
 	 */
-	private static function is_gated_by_mode( bool $is_premium ): bool {
+	private static function is_gated_by_mode( bool $is_premium, int $post_id ): bool {
 		if ( $is_premium ) {
 			return true;
 		}
 		$scope_mode = Bday_Aero_Paywall_Config_Client::get()['meter_scope_mode'] ?? 'hybrid';
-		return in_array( $scope_mode, array( 'hard_wall', 'global_lock' ), true );
+		if ( 'global_lock' === $scope_mode || 'hard_wall' === $scope_mode ) {
+			return ! self::is_exempt_for_mode( $post_id, false, $scope_mode );
+		}
+		return false;
 	}
 
 	/**
@@ -156,14 +187,16 @@ final class Bday_Aero_Content_Gate {
 	 * touched" description); hybrid and global_lock count every read
 	 * (global_lock's own gating already implies counting, but this stays
 	 * independent so a future scope mode can't silently fall through
-	 * either check).
+	 * either check). Under global_lock and hard_wall the only ungated article
+	 * is a Restriction exception: reported (as exempt, so it never counts
+	 * toward the reader's meter) so it still shows in traffic analytics.
 	 */
 	private static function should_count_by_mode( bool $is_premium ): bool {
 		if ( $is_premium ) {
 			return true;
 		}
 		$scope_mode = Bday_Aero_Paywall_Config_Client::get()['meter_scope_mode'] ?? 'hybrid';
-		return in_array( $scope_mode, array( 'hybrid', 'global_lock' ), true );
+		return in_array( $scope_mode, array( 'hybrid', 'global_lock', 'hard_wall' ), true );
 	}
 
 	/**
@@ -185,11 +218,12 @@ final class Bday_Aero_Content_Gate {
 		if ( null === $device_id ) {
 			return;
 		}
-		// Registration-exempt content (Sponsored/Partnered Content, etc. — Editor-requested,
-		// 2026-09-28) — passed through regardless of scope mode; MeterController.check() is
-		// the one place that decides whether it actually applies (hybrid + non-premium only),
-		// this call site's only job is to report the fact honestly.
-		$exempt = ! $is_premium && Bday_Aero_Registration_Exemptions::matches( $post_id );
+		// Content the current mode never gates (Hybrid: Registration exceptions — Sponsored/
+		// Partnered Content, etc., Editor-requested 2026-09-28; Hard Wall: Restriction
+		// exceptions). MeterController.check() re-checks the same rule; this call site's only
+		// job is to report the fact honestly.
+		$scope_mode = Bday_Aero_Paywall_Config_Client::get()['meter_scope_mode'] ?? 'hybrid';
+		$exempt     = self::is_exempt_for_mode( $post_id, $is_premium, $scope_mode );
 		Bday_Aero_Meter_Client::record_async( $device_id, $post_id, $exempt );
 	}
 
