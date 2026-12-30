@@ -365,11 +365,14 @@ final class Bday_Aero_Premium_Map {
 
 		$term_query = empty( $tax_query ) ? array() : ( new WP_Query(
 			array(
-				'post_type'      => $post_types,
-				'post_status'    => 'publish',
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-				'tax_query'      => $tax_query,
+				'post_type'              => $post_types,
+				'post_status'            => 'publish',
+				'fields'                 => 'ids',
+				'posts_per_page'         => -1,
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+				'tax_query'              => $tax_query,
 				/**
 				 * Bug found live while testing the meter/funnel end to
 				 * end: a bare `'compare' => '!='` against a meta key that
@@ -496,11 +499,14 @@ final class Bday_Aero_Premium_Map {
 
 			$post_ids = ( new WP_Query(
 				array(
-					'post_type'      => $rule['post_type'],
-					'post_status'    => 'publish',
-					'fields'         => 'ids',
-					'posts_per_page' => -1,
-					'tax_query'      => $tax_query,
+					'post_type'              => $rule['post_type'],
+					'post_status'            => 'publish',
+					'fields'                 => 'ids',
+					'posts_per_page'         => -1,
+					'no_found_rows'          => true,
+					'update_post_meta_cache' => false,
+					'update_post_term_cache' => false,
+					'tax_query'              => $tax_query,
 				)
 			) )->posts;
 

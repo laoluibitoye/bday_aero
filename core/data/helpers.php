@@ -23,7 +23,8 @@ function bday_get_posts( array $args = array() ): array {
 		'orderby'          => 'date',
 		'order'            => 'DESC',
 		'post_type'        => 'post',
-		'suppress_filters' => true,
+		'suppress_filters' => false,
+		'no_found_rows'    => true,
 	);
 
 	$args = wp_parse_args( $args, $defaults );

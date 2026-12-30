@@ -13,6 +13,8 @@ define( 'BDAY_THEME_DIR', get_template_directory() . '/' );
 define( 'BDAY_THEME_URI', get_template_directory_uri() . '/' );
 
 require_once BDAY_THEME_DIR . 'core/data/class-query-cache.php';
+require_once BDAY_THEME_DIR . 'core/data/class-taxonomy-query-optimizer.php';
+require_once BDAY_THEME_DIR . 'core/data/class-archive-main-query.php';
 require_once BDAY_THEME_DIR . 'core/data/helpers.php';
 require_once BDAY_THEME_DIR . 'core/helpers.php';
 require_once BDAY_THEME_DIR . 'core/theme-setup.php';

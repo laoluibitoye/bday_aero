@@ -11,6 +11,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 global $wp_query;
 $paged = max( 1, get_query_var( 'paged' ) ?: get_query_var( 'page' ) ?: 1 );
 
+/*
+ * Category/tag/author/search: Bday_Archive_Main_Query has already shaped
+ * WordPress's main query to exactly this grid (12 'post' posts) and served
+ * it from cache, so render it directly instead of running a second query.
+ */
+if ( class_exists( 'Bday_Archive_Main_Query' ) && $wp_query->get( Bday_Archive_Main_Query::LISTING_FLAG ) ) {
+	$results = $wp_query;
+} else {
+
 $query_args = array(
 	'post_type'      => 'post',
 	'posts_per_page' => 12,
@@ -38,7 +47,10 @@ if ( is_category() || is_tag() || is_tax() ) {
 	$query_args['post_type'] = get_query_var( 'post_type' );
 }
 
-$results = Bday_Query_Cache::query( 'listing', md5( wp_json_encode( $query_args ) ), $query_args, MINUTE_IN_SECONDS );
+// 10 minutes (was 60s): the 'listing' namespace is bumped on every content
+// save (class-query-cache.php), so a long TTL no longer delays new stories.
+$results = Bday_Query_Cache::query( 'listing', md5( wp_json_encode( $query_args ) ), $query_args, 10 * MINUTE_IN_SECONDS );
+}
 ?>
 <div class="bday-container">
 	<?php if ( $results->have_posts() ) : ?>

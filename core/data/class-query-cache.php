@@ -198,12 +198,16 @@ add_action(
 			return;
 		}
 		$namespaces_by_type = array(
-			'post'         => array( 'core', 'homepage', 'article', 'breaking_ticker', 'todays_paper', 'sections', 'news_carousel', 'e_edition' ),
-			'bday_video'   => array( 'videos', 'homepage' ),
-			'podcast'      => array( 'podcast', 'podcasts', 'homepage' ),
-			'events'       => array( 'homepage', 'events' ),
-			'cartoons'     => array( 'homepage', 'cartoons' ),
-			'bday_edition' => array( 'homepage', 'todays_paper', 'editions' ),
+			// 'listing' added 2026-12-11 (all content types): archive/search listings
+			// (template-parts/archive/listing.php, Bday_Archive_Main_Query)
+			// moved from a 60s TTL to 10 minutes and rely on this bump to
+			// show new stories immediately.
+			'post'         => array( 'core', 'homepage', 'article', 'breaking_ticker', 'todays_paper', 'sections', 'news_carousel', 'e_edition', 'listing' ),
+			'bday_video'   => array( 'videos', 'homepage', 'listing' ),
+			'podcast'      => array( 'podcast', 'podcasts', 'homepage', 'listing' ),
+			'events'       => array( 'homepage', 'events', 'listing' ),
+			'cartoons'     => array( 'homepage', 'cartoons', 'listing' ),
+			'bday_edition' => array( 'homepage', 'todays_paper', 'editions', 'listing' ),
 			'bday_popup'   => array( 'popups' ),
 		);
 		foreach ( $namespaces_by_type[ $post->post_type ] ?? array() as $namespace ) {
