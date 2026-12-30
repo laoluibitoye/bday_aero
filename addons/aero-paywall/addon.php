@@ -110,8 +110,8 @@ new Bday_Aero_Mobile_Api( $bday_aero_premium_map );
 new Bday_Aero_User_Sync_Receiver();
 
 if ( Bday_Aero_Settings::enabled() && Bday_Aero_License_Client::is_active() ) {
-	new Bday_Aero_Device_Cookie();
-
+	// No Bday_Aero_Device_Cookie here: the REST route issues the cookie
+	// (see Bday_Aero_Device_Cookie::get_or_issue()).
 	global $bday_aero_content_gate;
 	$bday_aero_content_gate = new Bday_Aero_Content_Gate( $bday_aero_premium_map );
 
