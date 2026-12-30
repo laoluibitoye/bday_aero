@@ -437,6 +437,24 @@
 	color: $bday-ink;
 }
 
+// The page's [aeropaywall_account tab="subscribe"] shortcode wraps the plan
+// grid in .bday-account-page-wrap, which _premium.scss caps at 640px for
+// the sign-in forms. Here that squeezed the plans into a 600px column (one
+// plan came out as a 190px sliver), so the plans get this section's full
+// width; the SDK's grid then centres however many plans there are.
+.bday-subscribe-plans .bday-account-page-wrap {
+	max-width: none;
+	margin: 0 auto;
+	padding: 0;
+}
+
+// This section centres its text; the plan cards themselves stay left
+// aligned so each feature line sits beside its ✓ (the SDK sets this too;
+// repeated here so it holds with the SDK build that is live today).
+.bday-subscribe-plans .aero-paywall-plan-card {
+	text-align: left;
+}
+
 .bday-subscribe-faq {
 	padding: 8px 0 64px;
 }

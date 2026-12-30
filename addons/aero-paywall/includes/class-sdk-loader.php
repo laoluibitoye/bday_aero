@@ -59,6 +59,7 @@ final class Bday_Aero_Sdk_Loader {
 			'captcha'      => $config['captcha'] ?? null,
 			'jwksUrl'      => self::jwks_url(),
 			'countryCode'  => self::country_code(),
+			'countryCodeIsOverride' => self::is_country_override(),
 			'promptCopy'   => Bday_Aero_Settings::prompt_copy(),
 		);
 	}
@@ -79,9 +80,16 @@ final class Bday_Aero_Sdk_Loader {
 	 * Zero-outbound-call geography signal — reads the CF-IPCountry edge
 	 * header directly, costs nothing. Drives the SDK's NGN-vs-USD /
 	 * Paystack-vs-Stripe selection (sdk/src/my-account.ts's
-	 * resolveCurrencyAndGateway()) entirely client-side; the server never
+	 * resolvePaymentOptions()) entirely client-side; the server never
 	 * trusts this value for the actual charge (checkout.service.ts derives
 	 * currency from the reader's own persisted billingCurrency instead).
+	 *
+	 * Only a fallback now: this value is baked into the page HTML, which
+	 * Cloudflare APO caches, so a cached page carries the country of
+	 * whoever filled the cache (found live 2026-12-30: readers in Nigeria
+	 * shown USD). The SDK re-asks Cloudflare live (/cdn-cgi/trace) when it
+	 * shows plans and uses this only if that fails (sdk/src/currency.ts's
+	 * resolveVisitorCountry()).
 	 *
 	 * Field-tested (Gating System Field Test follow-up, 2026-09-08): this
 	 * add-on's sibling implementation (connector-plugin/includes/
@@ -104,11 +112,20 @@ final class Bday_Aero_Sdk_Loader {
 	 * code alone.
 	 */
 	private static function country_code(): ?string {
-		if ( Bday_Aero_License_Client::is_dev_mode_bypass_active() && isset( $_GET['aero_country'] ) ) {
+		if ( self::is_country_override() ) {
 			return strtoupper( sanitize_text_field( wp_unslash( $_GET['aero_country'] ) ) );
 		}
 		$header = isset( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ) : '';
 		return '' !== $header ? strtoupper( $header ) : null;
+	}
+
+	/**
+	 * Whether countryCode is the dev-mode `?aero_country=` override. The SDK
+	 * then uses it as is instead of asking Cloudflare, so the override still
+	 * works for testing the USD branch.
+	 */
+	private static function is_country_override(): bool {
+		return Bday_Aero_License_Client::is_dev_mode_bypass_active() && isset( $_GET['aero_country'] );
 	}
 
 	// aero-paywall-gift-mount deliberately isn't here — it used to be, but a
